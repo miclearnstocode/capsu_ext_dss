@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from "@/lib/supabase/client";
+import { api, attachmentUrl, type Campus, type Profile } from "@/lib/flask-api/client";
 
-
-const supabase = createClient();
 
 type TrainingActivity = {
     id: number;
@@ -37,150 +35,61 @@ type TrainingActivity = {
     form_id: number;
 };
 
-type Form = {
-    id: number;
-    campus_id: number;
-    submitted_by: string;
-    status: string;
-};
-
-type Campus = {
-    id: number;
-    campus: string;
-};
-
 const FORM_OPTIONS = [
     { label: 'A1 A2 A3', value: 'A1 A2 A3' },
     { label: 'A2', value: 'A2' },
     { label: 'A3', value: 'A3' },
 ];
 
-async function getCurrentUserDetails() {
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) return null;
-
-  const { data: userDetails, error: userDetailsError } = await supabase
-    .from("tbl_users")
-    .select("role, campus_id, username")
-    .eq("id", user.id)
-    .single();
-
-  if (userDetailsError || !userDetails) return null;
-
-  return {
-    id: user.id,
-    role: userDetails.role,
-    campus_id: userDetails.campus_id,
-    username: userDetails.username,
-  };
-}
-
 export default function Page() {
-    const [fileURL, setFileURL] = useState<string | null>(null);
-    const [role, setRole] = useState<string | null>(null);
-    const [userId, setUserId] = useState<string | null>(null);
-    const [userCampusId, setUserCampusId] = useState<number | null>(null);
-    const [selectedForm, setSelectedForm] = useState('A1');
+    const [profile, setProfile] = useState<Profile | null>(null);
+    const [selectedForm, setSelectedForm] = useState("A1 A2 A3");
     const [activities, setActivities] = useState<TrainingActivity[]>([]);
     const [loading, setLoading] = useState(false);
-
-    // For Admin
+    const [error, setError] = useState("");
     const [campuses, setCampuses] = useState<Campus[]>([]);
     const [selectedCampusId, setSelectedCampusId] = useState<number | null>(null);
+    const role = profile?.role;
+    const campusId = role === "Admin" ? selectedCampusId : profile?.campus_id;
 
-    // Fetch user session, role, and campus_id
     useEffect(() => {
-        const getUser = async () => {
-            const currentUser = await getCurrentUserDetails();
-            
-            if (currentUser) {
-                setUserId(currentUser.id);
-                setRole(currentUser.role || null);
-                setUserCampusId(currentUser.campus_id ?? null);
+        let active = true;
+        async function loadProfile() {
+            try {
+                const current = await api<Profile>("/profile");
+                if (!active) return;
+                setProfile(current);
+                if (current.role === "Admin") {
+                    const options = await api<Campus[]>("/campuses");
+                    if (!active) return;
+                    setCampuses(options);
+                    setSelectedCampusId(options[0]?.id ?? null);
+                }
+            } catch (error) {
+                if (active) setError(error instanceof Error ? error.message : "Unable to load campuses.");
             }
-        };
-        getUser();
+        }
+        loadProfile();
+        return () => { active = false; };
     }, []);
 
-    // Fetch campuses for Admin
     useEffect(() => {
-        if (role === 'Admin') {
-            supabase
-                .from('tbl_campus')
-                .select('id, campus')
-                .then(({ data }) => {
-                    setCampuses(data || []);
-                    if (data && data.length > 0) setSelectedCampusId(data[0].id);
-                });
-        }
-    }, [role]);
+        setActivities([]);
+        setLoading(false);
+        if (!campusId || selectedForm !== "A1 A2 A3") return;
+        let active = true;
+        setLoading(true);
+        setError("");
+        api<TrainingActivity[]>(`/records?campus=${campusId}`)
+            .then((records) => { if (active) setActivities(records); })
+            .catch((error) => { if (active) setError(error.message); })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [campusId, selectedForm]);
 
-    // Fetch activities for Staff or Admin
-    useEffect(() => {
-        const fetchActivities = async () => {
-            setLoading(true);
-
-            // Get forms based on role
-            let formsQuery = supabase.from('tbl_forms').select('id, campus_id, submitted_by, status');
-
-            if (role === 'Staff' && userCampusId) {
-                formsQuery = formsQuery
-                    .eq('campus_id', userCampusId)
-                    .eq('status', 'Approved');
-            } else if (role === 'Admin' && selectedCampusId) {
-                formsQuery = formsQuery
-                    .eq('campus_id', selectedCampusId)
-                    .eq('status', 'Approved');
-            } else {
-                setActivities([]);
-                setLoading(false);
-                return;
-            }
-
-            const { data: forms, error: formsError } = await formsQuery;
-
-            if (formsError || !forms) {
-                setActivities([]);
-                setLoading(false);
-                return;
-            }
-
-            const formIds = forms.map((f: Form) => f.id);
-            if (formIds.length === 0) {
-                setActivities([]);
-                setLoading(false);
-                return;
-            }
-
-            // Fetch activities with id in formIds
-            const { data: activitiesData, error: activitiesError } = await supabase
-                .from('A1.a_tbl_training_activities')
-                .select('*')
-                .in('form_id', formIds);
-
-            if (activitiesError || !activitiesData) {
-                setActivities([]);
-            } else {
-                setActivities(activitiesData as TrainingActivity[]);
-            }
-            setLoading(false);
-        };
-
-        if ((role === 'Staff' && userCampusId) || (role === 'Admin' && selectedCampusId)) {
-            fetchActivities();
-        }
-    }, [role, userCampusId, selectedCampusId, selectedForm]);
-
-    const getPublicURL = async (path: string) => {
-    const { data } = supabase.storage.from("a1-training-activities").getPublicUrl(path);
-    return data.publicUrl;
-  };
     return (
         <div className="p-6">
+            {error && <p role="alert">{error}</p>}
             <div className="mb-4">
                 <label htmlFor="form-select" className="mr-2 font-semibold">Select Form:</label>
                 <select
@@ -311,16 +220,11 @@ export default function Page() {
                                                 {activity.support_file_path ? (
                                                   <>
                                                     <a
-                                                    href={fileURL || "#"}
+                                                    href={attachmentUrl(activity.support_file_path)}
                                                     download
                                                     target="_blank"
                                                     className="btn btn-sm btn-outline text-xs"
-                                                    onClick={async () => {
-                                                        if (!fileURL && activity.support_file_path) {
-                                                        const url = await getPublicURL(activity.support_file_path);
-                                                        setFileURL(url);
-                                                        }
-                                                    }}
+
                                                     >
                                                     View Document
                                                      </a>

@@ -2,68 +2,7 @@
 
 import { useCallback, useEffect, useState, ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { type User } from "@supabase/supabase-js";
-
-type Form = { id: number; form: string };
-type Notification = {
-  id: number;
-  status: string;
-  reason: string | null;
-  form_id: number;
-  notified_to: string;
-  notified_by: string;
-  tbl_forms?: Form;
-  created_at: string;
-};
-
-async function fetchLatestNotifications(userId: string | null) {
-  if (!userId) return [];
-
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("tbl_notifications")
-    .select(
-      `id, status, reason, form_id, notified_to, notified_by, created_at, tbl_forms(id, form)`
-    )
-    .eq("notified_to", userId)
-    .order("created_at", { ascending: false })
-    .range(0, 4);
-
-  if (error) throw error;
-  return data as Notification[];
-}
-
-async function fetchUnreadCount(userId: string | null): Promise<number> {
-  if (!userId) return 0;
-  const supabase = createClient();
-  const { count, error } = await supabase
-    .from("tbl_notifications")
-    .select("*", { count: "exact", head: true })
-    .eq("notified_to", userId)
-    .eq("read_by_user", "unread");
-
-  if (error) throw error;
-  return count || 0;
-}
-
-async function fetchCampus(userId: string | null): Promise<string | null> {
-  if (!userId) return null;
-  const supabase = createClient();
-  const { data: userData } = await supabase
-    .from("tbl_users")
-    .select("campus_id")
-    .eq("id", userId)
-    .single();
-
-  const { data: campusData } = await supabase
-    .from("tbl_campus")
-    .select("campus")
-    .eq("id", userData?.campus_id)
-    .single();
-
-  return campusData?.campus || null;
-}
+import { api, notificationMessage, type NotificationList, type User } from "@/lib/flask-api/client";
 
 export default function NotificationButton({ user }: { user: User | null }) {
   const router = useRouter();
@@ -76,40 +15,15 @@ export default function NotificationButton({ user }: { user: User | null }) {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [notifs, count] = await Promise.all([
-        fetchLatestNotifications(user?.id ?? null),
-        fetchUnreadCount(user?.id ?? null),
-      ]);
-
-      const mapped = await Promise.all(
-        notifs.map(async (n) => {
-          const campus = await fetchCampus(n.notified_by);
-          const created_at = new Date(n.created_at).toLocaleString("en-US", {
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: true,
-          });
-
-          let message = "";
-          if (n.status === "Approved") {
-            message = `Your submission for ${n.tbl_forms?.form || "Unknown Form"} has been approved.`;
-          } else if (n.status === "Rejected") {
-            message = `Your submission for ${n.tbl_forms?.form || "Unknown Form"} was rejected due to ${n.reason}.`;
-          } else {
-            message = `${n.tbl_forms?.form || "Unknown Form"} from ${
-              campus || "Unknown Campus"
-            } is pending for verification.`;
-          }
-
-          return { id: n.id.toString(), message, created_at, status: n.status };
-        })
-      );
-
-      setNotifications(mapped);
-      setUnreadCount(count);
+      if (!user) return;
+      const { items, unread } = await api<NotificationList>("/notifications?limit=5");
+      setNotifications(items.map((item) => ({
+        id: String(item.id),
+        message: notificationMessage(item),
+        created_at: new Date(item.created_at).toLocaleString("en-US"),
+        status: item.status,
+      })));
+      setUnreadCount(unread);
     } catch (error) {
       alert("Failed to fetch notifications.");
     } finally {

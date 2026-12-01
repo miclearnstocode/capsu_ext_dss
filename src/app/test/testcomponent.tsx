@@ -1,11 +1,9 @@
 'use client'
 
-import { use, useCallback, useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { type User } from "@supabase/supabase-js";
+import { useCallback, useEffect, useState } from "react";
+import { api, type Profile } from "@/lib/flask-api/client";
 
-export default function TestComponent({ user }: { user: string}) {
-  const supabase = createClient();
+export default function TestComponent({ userId }: { userId: string }) {
   const [loading, setLoading] = useState(true);
 
   const [firstName, setFirstName] = useState<string | null>(null);
@@ -20,19 +18,7 @@ export default function TestComponent({ user }: { user: string}) {
     try {
       setLoading(true);
 
-      console.log(user);
-
-      const { data, error, status } = await supabase
-        .from("tbl_users")
-        .select(
-          `username, first_name, last_name, middle_name, avatar_url, campus, role, position`
-        )
-        .eq("id", user?.id)
-        .single();
-
-      console.log("data", data);
-
-      if (error && status !== 406) throw error;
+      const data = await api<Profile>("/profile");
 
       if (data) {
         setFirstName(data.first_name);
@@ -48,11 +34,11 @@ export default function TestComponent({ user }: { user: string}) {
     } finally {
       setLoading(false);
     }
-  }, [user, supabase]);
+  }, [userId]);
 
   useEffect(() => {
     getProfile();
-  }, [user, getProfile]);
+  }, [getProfile]);
 
   return (
     <div className="flex-col static">

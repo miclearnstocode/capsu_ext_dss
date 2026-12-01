@@ -1,10 +1,8 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
-import { type User } from '@supabase/supabase-js'
+import { api, type Profile, type User } from "@/lib/flask-api/client";
 
 export default function AccountForm({ user }: { user: User | null }) {
-  const supabase = createClient()
   const [loading, setLoading] = useState(true)
 
   const [firstName, setFirstName] = useState<string | null>(null)
@@ -18,20 +16,15 @@ export default function AccountForm({ user }: { user: User | null }) {
   const getProfile = useCallback(async () => {
     try {
       setLoading(true)
-      const { data, error, status } = await supabase
-        .from('tbl_users')
-        .select('first_name, last_name, middle_name, avatar_url, campus_id, role, position')
-        .eq('id', user?.id)
-        .single()
-
-      if (error && status !== 406) throw error
+      if (!user) return;
+      const data = await api<Profile>("/profile");
 
       if (data) {
         setFirstName(data.first_name)
         setLastName(data.last_name)
         setMiddleName(data.middle_name)
         setAvatarUrl(data.avatar_url)
-        setCampus(data.campus_id)
+        setCampus(data.campus)
         setRole(data.role)
         setPosition(data.position)
       }
@@ -40,7 +33,7 @@ export default function AccountForm({ user }: { user: User | null }) {
     } finally {
       setLoading(false)
     }
-  }, [user, supabase])
+  }, [user])
 
   useEffect(() => {
     getProfile()
@@ -49,19 +42,17 @@ export default function AccountForm({ user }: { user: User | null }) {
   async function updateProfile() {
     try {
       setLoading(true)
-      const { error } = await supabase.from('tbl_users').upsert({
-        id: user?.id as string,
-        first_name: firstName,
-        last_name: lastName,
-        middle_name: middleName,
-        avatar_url: avatarUrl,
-        campus_id: campus,
-        role: role,
-        position: position,
-        updated_at: new Date().toISOString(),
-      })
-
-      if (error) throw error
+      await api<Profile>("/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          middle_name: middleName,
+          avatar_url: avatarUrl,
+          position,
+        }),
+      });
       alert('Profile updated!')
     } catch (error) {
       console.log(error)
@@ -135,8 +126,7 @@ export default function AccountForm({ user }: { user: User | null }) {
             type="text"
             className="input input-bordered"
             value={campus || ''}
-            onChange={(e) => setCampus(e.target.value)}
-            placeholder="e.g. Main Campus"
+            readOnly
           />
         </div>
         <div className="form-control">
@@ -147,8 +137,7 @@ export default function AccountForm({ user }: { user: User | null }) {
             type="text"
             className="input input-bordered"
             value={role || ''}
-            onChange={(e) => setRole(e.target.value)}
-            placeholder="e.g. Student"
+            readOnly
           />
         </div>
         <div className="form-control">

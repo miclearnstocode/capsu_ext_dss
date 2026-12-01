@@ -1,45 +1,41 @@
-'use server'
+"use server";
 
-import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { backendUrl, SESSION_COOKIE } from "@/lib/flask-api/server";
 
-import { createClient } from '@/lib/supabase/server'
-
+async function authenticate(mode: "login" | "signup", formData: FormData) {
+  const cookieStore = await cookies();
+  const previous = cookieStore.get(SESSION_COOKIE)?.value;
+  const response = await fetch(`${backendUrl}/session/${mode}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(previous ? { cookie: `${SESSION_COOKIE}=${previous}` } : {}),
+    },
+    body: JSON.stringify({ email: formData.get("email"), password: formData.get("password") }),
+    cache: "no-store",
+  }).catch(() => null);
+  if (!response?.ok) {
+    const body = await response?.json().catch(() => null);
+    redirect(`/login?error=${encodeURIComponent(body?.error || "Authentication service unavailable.")}`);
+  }
+  const { token } = await response.json();
+  cookieStore.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.SESSION_COOKIE_SECURE === "true" ||
+      (process.env.NODE_ENV === "production" && process.env.SESSION_COOKIE_SECURE !== "false"),
+    maxAge: 7 * 24 * 60 * 60,
+    path: "/",
+  });
+  redirect("/account");
+}
 
 export async function login(formData: FormData) {
-    const supabase = await createClient()
-  
-    // type-casting here for convenience
-    // in practice, you should validate your inputs
-    const data = {
-      email: formData.get('email') as string,
-      password: formData.get('password') as string,
-    }
+  await authenticate("login", formData);
+}
 
-    const { error } = await supabase.auth.signInWithPassword(data)
-  
-    if (error) {
-      console.error(error)
-      redirect('/error')
-    }
-  
-    revalidatePath('/', 'layout')
-    redirect('/account')
-  }
-
-
-  export async function signup(formData: FormData) {
-    const supabase = await createClient()
-    // type-casting here for convenience
-    // in practice, you should validate your inputs
-    const data = {
-      email: formData.get('email') as string,
-      password: formData.get('password') as string,
-    }
-    const { error } = await supabase.auth.signUp(data)
-    if (error) {
-      redirect('/error')
-    }
-    revalidatePath('/', 'layout')
-    redirect('/account')
-  }
+export async function signup(formData: FormData) {
+  await authenticate("signup", formData);
+}

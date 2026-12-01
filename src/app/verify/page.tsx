@@ -1,119 +1,43 @@
 "use client";
 
 import VerifyCard from "../components/verify/VerifyCard";
-import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { api, type Campus, type FormRecord, type Profile } from "@/lib/flask-api/client";
 import { useEffect, useState } from "react";
 
 export default function Test() {
-  const router = useRouter();
-  const supabase = createClient();
 
-  interface Form {
-    status: string;
-    form: any;
-    created_at: string;
-    user_id: string;
-    reason?: string;
-    form_id: string;
-    campus_id: string;
-  }
+  type Form = FormRecord & { campus_name: string };
 
   const [pendingForms, setPendingForms] = useState<Form[]>([]);
   const [rejectedForms, setRejectedForms] = useState<Form[]>([]);
   const [approvedForms, setApprovedForms] = useState<Form[]>([]);
-  const [campusMap, setCampusMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
-  async function getCurrentUserDetails() {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      throw new Error("User not authenticated.");
-    }
-
-    const { data: userDetails, error: userDetailsError } = await supabase
-      .from("tbl_users")
-      .select("role, campus_id")
-      .eq("id", user.id)
-      .single();
-
-    if (userDetailsError || !userDetails) {
-      throw new Error("Unable to fetch user details.");
-    }
-
-    return {
-      id: user.id,
-      role: userDetails.role,
-      campus_id: userDetails.campus_id,
-    };
-  }
-
-  async function getCampusMap() {
-    const { data: campuses, error } = await supabase
-      .from("tbl_campus")
-      .select("id, campus");
-  
-    if (error) {
-      console.error("Error fetching campus list:", error);
-      return {};
-    }
-  
-    const map: Record<string, string> = {};
-    campuses.forEach((c) => {
-      map[c.id] = c.campus; // ✅ corrected from c.name to c.campus
-    });
-  
-    return map;
-  }
-  
-
-  async function getForms(): Promise<Form[]> {
-    const currentUser = await getCurrentUserDetails();
-
-    let query = supabase.from("tbl_forms").select("*");
-
-    if (currentUser.role === "Staff") {
-      query = query.eq("campus_id", currentUser.campus_id);
-    }
-
-
-    const { data: notifications, error: notificationsError } = await query;
-
-    if (notificationsError) {
-      console.error("Error fetching forms:", notificationsError);
-      return [];
-    }
-
-    return notifications;
-  }
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const fetchEverything = async () => {
       setLoading(true);
       try {
-        const [campusMapResult, forms] = await Promise.all([
-          getCampusMap(),
-          getForms(),
+        const [campusMapResult, forms, profile] = await Promise.all([
+          api<Campus[]>("/campuses"),
+          api<FormRecord[]>("/forms"),
+          api<Profile>("/profile"),
         ]);
 
-        setCampusMap(campusMapResult);
-
-        const mapCampusName = (form: Form) => ({
+        setIsAdmin(profile.role === "Admin");
+        const campusNames = new Map(campusMapResult.map(({ id, campus }) => [id, campus]));
+        const enrichedForms = forms.map((form) => ({
           ...form,
-          campus_name: campusMapResult[form.campus_id] || "Unknown Campus",
-        });
-
-        const enrichedForms = forms.map(mapCampusName);
+          campus_name: campusNames.get(form.campus_id) || "Unknown Campus",
+        }));
 
         setPendingForms(enrichedForms.filter((f) => f.status === "Pending"));
         setRejectedForms(enrichedForms.filter((f) => f.status === "Rejected"));
         setApprovedForms(enrichedForms.filter((f) => f.status === "Approved"));
       } catch (error) {
-        console.error(error);
+        setError(error instanceof Error ? error.message : "Unable to load forms.");
       } finally {
         setLoading(false);
       }
@@ -122,22 +46,22 @@ export default function Test() {
     fetchEverything();
   }, []);
 
-  const renderSection = (title: string, forms: any[]) => (
+  const renderSection = (title: string, forms: Form[]) => (
     <>
       <div className="mb-4">
         <h1 className="text-1xl font-bold">{title}</h1>
       </div>
       <div className="flex flex-wrap gap-4">
-        {forms.map((item, index) => (
+        {forms.map((item) => (
           <VerifyCard
-            key={index}
+            key={item.id}
             form={item.form}
             status={item.status}
             date={new Date(item.created_at).toLocaleDateString()}
             time={new Date(item.created_at).toLocaleTimeString()}
             campus_id={item.campus_name} // ✅ Campus name instead of campus_id
-            submitted_by={item.submitted_by}
             form_id={item.id}
+            canReview={isAdmin && item.status === "Pending"}
           />
         ))}
         {forms.length === 0 && (
@@ -153,7 +77,7 @@ export default function Test() {
         <h1 className="text-2xl font-bold">Verify Forms</h1>
       </div>
 
-      {loading ? (
+      {error ? <p role="alert">{error}</p> : loading ? (
         <p>Loading...</p>
       ) : (
         <>

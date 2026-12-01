@@ -1,47 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { api, type Profile } from "@/lib/flask-api/client";
 import { Fira_Sans } from "next/font/google";
 
-const supabase = createClient();
-
-async function getCurrentUserDetails() {
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) return null;
-
-  const { data: userDetails, error: userDetailsError } = await supabase
-    .from("tbl_users")
-    .select("role, campus_id, username, first_name")
-    .eq("id", user.id)
-    .single();
-
-  if (userDetailsError || !userDetails) return null;
-
-  return {
-    id: user.id,
-    role: userDetails.role,
-    campus_id: userDetails.campus_id,
-    username: userDetails.username,
-    first_name: userDetails.first_name,
-  };
-}
-
-type UserDetails = {
-  id: string;
-  role: any;
-  campus_id: any;
-  username: any;
-  first_name: any;
-};
-
-export default function NavBar() {
+export default function NavBar({ userId }: { userId?: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [user, setUser] = useState<UserDetails | null>(null);
+  const [user, setUser] = useState<Profile | null>(null);
 
   const nav_items = user
     ? [
@@ -64,11 +29,13 @@ export default function NavBar() {
     : [{ name: "Login", icon: "/menu.png", link: "/login" }];
 
   useEffect(() => {
-    (async () => {
-      const details = await getCurrentUserDetails();
-      setUser(details);
-    })();
-  }, []);
+    let active = true;
+    if (!userId) setUser(null);
+    else api<Profile>("/profile")
+      .then((profile) => { if (active) setUser(profile); })
+      .catch(() => { if (active) setUser(null); });
+    return () => { active = false; };
+  }, [userId]);
 
   return (
     <aside className="fixed inset-y-0 left-0 z-10 flex flex-col border-r-2 border-r-black bg-background w-auto min-w-[64px]">

@@ -1,183 +1,51 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useState } from "react";
+import { api } from "@/lib/flask-api/client";
 import A1A2A3Form from "./A1A2A3/Form";
-import { redirect } from "next/navigation";
 
 export default function VerifyCard({
   form,
   status,
   date,
   time,
-  submitted_by,
   form_id,
   campus_id,
+  canReview,
 }: {
   form: string;
   status: string;
   date: string;
   time: string;
-  submitted_by: string;
-  form_id: string;
+  form_id: number;
   campus_id: string;
+  canReview: boolean;
 }) {
-  const supabase = createClient();
   const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<
     "approve" | "reject" | ""
   >("");
-  const [currentForm, setCurrentForm] = useState<string | null>(null);
-  const [userRole, setUserRole] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    getCurrentUserDetails()
-      .then((details) => {
-        if (isMounted) setUserRole(details.role);
-      })
-      .catch(() => {
-        if (isMounted) setUserRole(null);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  async function getCurrentUserDetails() {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-
-    if (userError || !user) {
-      throw new Error("User not authenticated.");
-    }
-
-    const { data: userDetails, error: userDetailsError } = await supabase
-      .from("tbl_users")
-      .select("role, campus_id")
-      .eq("id", user.id)
-      .single();
-
-    if (userDetailsError || !userDetails) {
-      throw new Error("Unable to fetch user details.");
-    }
-
-    return {
-      id: user.id,
-      role: userDetails.role,
-      campus_id: userDetails.campus_id,
-    };
-  }
-
   const handleConfirm = async () => {
     if (!approvalStatus) return;
-
-    const status = approvalStatus === "approve" ? "Approved" : "Rejected";
-    const documentStatus = status;
-
-    const now = new Date().toISOString();
-
-    const userDetails = await getCurrentUserDetails();
-    const currentUser = userDetails.id;
-    const campusId = userDetails.campus_id;
-
-    // Insert into tbl_activity_log
-    const { data: logData, error: logError } = await supabase
-      .from("tbl_activity_log")
-      .insert({
-        created_at: now,
-        done_at: now,
-        form_id: form_id,
-        action: `${status} by Approver`,
-        document_status: documentStatus,
-        done_by: currentUser,
+    setLoading(true);
+    try {
+      await api<void>(`/forms/${form_id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: approvalStatus === "approve" ? "Approved" : "Rejected" }),
       });
-
-    if (logError) {
-      console.error("Error inserting into tbl_activity_log:", logError);
-      return;
+      window.location.reload();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Unable to review the form.");
+    } finally {
+      setLoading(false);
     }
-
-    // Update tbl_forms
-    const { data: tblFormData, error: tblFormDataError } = await supabase
-      .from("tbl_forms")
-      .update({
-        status: status,
-        document_status: documentStatus,
-        latest_change: now,
-      })
-      .eq("id", form_id);
-
-    if (tblFormDataError) {
-      console.error("Error updating tbl_forms:", tblFormDataError);
-      return;
-    }
-
-    // Insert into tbl_notifications
-
-    const { data: notifications_data, error: notificationError } =
-      await supabase.from("tbl_notifications").insert({
-        form_id: form_id,
-        status: status,
-        notified_to: submitted_by,
-        notified_by: currentUser,
-        created_at: now,
-        read_by_user: "unread",
-      });
-
-    if (notificationError) {
-      console.error(
-        "Error inserting into tbl_notifications:",
-        notificationError
-      );
-      return;
-    }
-
-    setShowModal(false);
-    redirect("/verify");
   };
 
-  const toggleModal = async () => {
-    if (!showModal) {
-      setLoading(true);
-      let tableName = "";
-
-      if (form === "A1 A2 A3") {
-        const { data: data } = await supabase
-          .from("A1.a_tbl_training_activities")
-          .select("*")
-          .eq("id", form_id);
-
-        setFormData(data?.[0]);
-        setShowModal(true);
-        setLoading(false);
-        return;
-      } else {
-        tableName = form.toLowerCase(); // fallback to form name
-      }
-
-      // const { data, error } = await supabase
-      //   .from(tableName)
-      //   .select("*")
-      //   .eq("form_id", form_id)
-      //   .single();
-
-      // if (error) {
-      //   console.error("Error fetching form data:", error);
-      //   setFormData(null);
-      // } else {
-      //   setFormData(data);
-      // }
-
-      // setShowModal(true);
-      // setLoading(false);
-    } else {
-      setShowModal(false);
-    }
+  const toggleModal = () => {
+    setApprovalStatus("");
+    setShowModal(!showModal);
   };
 
   return (
@@ -215,7 +83,7 @@ export default function VerifyCard({
             <div className="sticky top-0 z-10 bg-white pb-2 mb-2 border-b border-gray-200">
               <h3 className="font-bold text-lg">Form {form} Details</h3>
 
-              {userRole === "Admin" && (
+              {canReview && (
                 <div className="flex items-center gap-4 mt-2">
                   <div className="flex items-center gap-2">
                     <input
@@ -245,6 +113,7 @@ export default function VerifyCard({
 
                   <button
                     onClick={handleConfirm}
+                    disabled={loading || !approvalStatus}
                     className="btn btn-primary ml-auto"
                   >
                     Confirm
@@ -263,7 +132,7 @@ export default function VerifyCard({
                   </>
                 ) : (
                   <pre className="bg-gray-100 p-2 rounded">
-                    {JSON.stringify(formData, null, 2)}
+                    No form details are available.
                   </pre>
                 )}
               </div>

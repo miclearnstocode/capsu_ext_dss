@@ -2,18 +2,20 @@
 
 import Heading from "@/app/components/typography/Heading";
 import Subheading from "@/app/components/typography/Subheading";
-import { createClient } from "@/lib/supabase/client";
+import { api } from "@/lib/flask-api/client";
 import { useState, useEffect } from "react";
 import { useRouter } from 'next/navigation';
 
 
 export default function Test() {
-  const supabase = createClient();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState<
-    { [key: string]: any } & { support_file_path?: string }
+    Record<string, string | number>
   >({});
+  const [quarters, setQuarters] = useState<{ id: number; quarter: number; year: number }[]>([]);
+  const [quarterId, setQuarterId] = useState("");
+  const [quarterError, setQuarterError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [rateError, setRateError] = useState("");
@@ -67,129 +69,48 @@ export default function Test() {
     },
   ];
 
+  useEffect(() => {
+    let active = true;
+    api<typeof quarters>("/quarters")
+      .then((options) => {
+        if (active) {
+          setQuarters(options);
+          if (!options.length) setQuarterError("No reporting quarters are configured.");
+        }
+      })
+      .catch((error) => { if (active) setQuarterError(error.message); });
+    return () => { active = false; };
+  }, []);
+
   async function submitForm() {
     try {
       setLoading(true);
-      if (error) {
+      if (!quarterId || error || rateError || timelinessError) {
         alert("Please fix the validation errors before submitting.");
         return;
       }
 
-      // Get current user
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
-      if (userError || !user) throw new Error("User not authenticated.");
-
-      // Get user's campus_id
-      const { data: campus_id, error: campus_idError } = await supabase
-        .from("tbl_users")
-        .select("campus_id")
-        .eq("id", user.id)
-        .single();
-      if (campus_idError) throw campus_idError;
-
-      // Insert into tbl_forms
-      const { data: entryData, error: errorForm } = await supabase
-        .from("tbl_forms")
-        .insert({
-          form: "A1 A2 A3",
-          status: "Pending",
-          document_status: "Pending",
-          campus_id: campus_id.campus_id,
-          latest_change: new Date().toISOString(),
-          submitted_by: user.id,
-        })
-        .select();
-      if (errorForm) throw errorForm;
-
-      const formId = entryData?.[0]?.id;
-      const payload: {
-        [key: string]: any;
-        form_id: any;
-        support_file_path?: string;
-      } = { ...formData, form_id: formId };
-
-      if (file) {
-        const fileExt = file.name.split(".").pop();
-        const filePath = `${user.id}/${formId}_${Date.now()}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("a1-training-activities") // Make sure this bucket exists
-          .upload(filePath, file);
-
-        console.log("uploadError", uploadError);
-        if (uploadError) throw uploadError;
-
-        // Add the uploaded file path to the payload
-        payload.support_file_path = filePath;
-      }
-
-      // Insert into A1.a_tbl_training_activities
-      const { error: errorA1 } = await supabase
-        .from("A1.a_tbl_training_activities")
-        .upsert(payload);
-
-      console.log("errorA1", errorA1);
-      if (errorA1) throw errorA1;
-
-      // Upload file to Supabase Storage
-
-      // Insert activity log
-      const { error: activityError } = await supabase
-        .from("tbl_activity_log")
-        .insert({
-          form_id: formId,
-          action: "Submitted A1 A2 A3 Form",
-          document_status: "Pending",
-          done_at: new Date().toISOString(),
-          done_by: user.id,
-        });
-
-      if (activityError) throw activityError;
-
-      // Notify admins
-      const { data: admins, error: adminError } = await supabase
-        .from("tbl_users")
-        .select("id")
-        .eq("role", "Admin");
-      if (adminError) throw adminError;
-
-      const notifications = admins.map((admin) => ({
-        created_at: new Date().toISOString(),
-        status: "Pending",
-        reason: "First Submission",
-        notified_to: admin.id,
-        notified_by: user.id,
-        form_id: formId,
-        read_by_user: "unread",
-      }));
-
-      const { error: notifError } = await supabase
-        .from("tbl_notifications")
-        .insert(notifications);
-      if (notifError) throw notifError;
+      const body = new FormData();
+      body.set("details", JSON.stringify({ ...formData, quarter_id: quarterId }));
+      if (file) body.set("file", file);
+      await api<{ id: number }>("/forms/training", { method: "POST", body });
 
       alert("Form submitted successfully!");
       router.push('/verify');
     } catch (error) {
-      console.error(error);
-      const user = await supabase.auth.getUser();
-      console.log(user);
-      alert("Error submitting form!");
+      alert(error instanceof Error ? error.message : "Error submitting form!");
     } finally {
       setLoading(false);
     }
   }
 
-  const handleChange = (key: string, value: any) => {
+  const handleChange = (key: string, value: string) => {
     setFormData((prev) => {
       const updated = { ...prev, [key]: value };
 
       const sumFields = (fields: string[]) =>
         fields.reduce(
-          (sum, k) => sum + (parseInt(updated[k] || 0, 10) || 0),
+          (sum, k) => sum + (parseInt(String(updated[k] || 0), 10) || 0),
           0
         );
 
@@ -204,7 +125,7 @@ export default function Test() {
 
       if (rateFields.includes(key) || key === "num_clients_rate") {
         const rateSum = sumFields(rateFields);
-        const expected = parseInt(updated["num_clients_rate"] || 0, 10) || 0;
+        const expected = parseInt(String(updated["num_clients_rate"] || 0), 10) || 0;
         if (rateSum !== expected) {
           setRateError(
             "Sum of ratings must equal Number of clients who rate the training course as"
@@ -217,7 +138,7 @@ export default function Test() {
       if (timelinessFields.includes(key) || key === "num_clients_timeliness") {
         const timeSum = sumFields(timelinessFields);
         const expected =
-          parseInt(updated["num_clients_timeliness"] || 0, 10) || 0;
+          parseInt(String(updated["num_clients_timeliness"] || 0), 10) || 0;
         if (timeSum !== expected) {
           setTimelinessError(
             "Sum of timeliness ratings must equal Number of clients who rate the timeliness of service delivery as"
@@ -232,9 +153,9 @@ export default function Test() {
   };
 
   useEffect(() => {
-    const duration = parseInt(formData["duration"] || 0, 10);
+    const duration = parseInt(String(formData["duration"] || 0), 10);
     const numPersonsTrained = parseInt(
-      formData["num_persons_trained"] || 0,
+      String(formData["num_persons_trained"] || 0),
       10
     );
 
@@ -253,7 +174,7 @@ export default function Test() {
       ? 0
       : numPersonsTrained * weight;
 
-    setFormData((prev: any) => ({
+    setFormData((prev) => ({
       ...prev,
       num_clients_rate: numPersonsTrained,
       num_clients_timeliness: numPersonsTrained,
@@ -310,6 +231,22 @@ export default function Test() {
 
       <div className="flex flex-col gap-4">
         <form>
+          <fieldset className="fieldset">
+            <label htmlFor="reporting-quarter" className="fieldset-legend">Reporting quarter</label>
+            <select
+              id="reporting-quarter"
+              className="select select-bordered"
+              value={quarterId}
+              onChange={(event) => setQuarterId(event.target.value)}
+              required
+            >
+              <option value="" disabled>Choose a reporting quarter</option>
+              {quarters.map(({ id, quarter, year }) => (
+                <option key={id} value={id}>Q{quarter} {year}</option>
+              ))}
+            </select>
+            {quarterError && <p role="alert">{quarterError}</p>}
+          </fieldset>
           {data_items.map((item) => {
             const value = formData[item.key] || "";
             const renderField = () => {
@@ -415,6 +352,7 @@ export default function Test() {
         <button
           className={`btn btn-primary ${loading ? "btn-disabled" : ""}`}
           onClick={submitForm}
+          disabled={loading || !quarterId}
           type="button"
         >
           {loading ? "Submitting..." : "Submit"}

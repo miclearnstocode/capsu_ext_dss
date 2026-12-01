@@ -1,32 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { api, attachmentUrl, type Activity } from "@/lib/flask-api/client";
 
-export default function A1A2A3Form({ form_id }: { form_id: string }) {
-  const supabase = createClient();
-  const [formData, setFormData] = useState<any>(null);
-  const [fileURL, setFileURL] = useState<string | null>(null);
-  const [showModal, setShowModal] = useState(false);
-
-  const getFormData = async () => {
-    const { data } = await supabase
-      .from("A1.a_tbl_training_activities")
-      .select("*")
-      .eq("form_id", form_id);
-
-    setFormData(data?.[0]);
-  };
+export default function A1A2A3Form({ form_id }: { form_id: number }) {
+  const [formData, setFormData] = useState<Activity | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    getFormData();
-  }, []);
+    let active = true;
+    api<Activity>(`/forms/${form_id}/activity`)
+      .then((activity) => { if (active) setFormData(activity); })
+      .catch((error) => { if (active) setError(error.message); });
+    return () => { active = false; };
+  }, [form_id]);
 
-  const getPublicURL = async (path: string) => {
-    const { data } = supabase.storage.from("a1-training-activities").getPublicUrl(path);
-    return data.publicUrl;
-  };
-
+  if (error) return <p role="alert">{error}</p>;
+  if (!formData) return <p>Loading...</p>;
 
   const data_items = [
     { key: "training", label: "Title of training conducted", type: "text" },
@@ -58,25 +48,19 @@ export default function A1A2A3Form({ form_id }: { form_id: string }) {
         <div key={item.key} className="mb-4">
           <label className="block font-semibold mb-1">{item.label}</label>
           <div className="text-lg text-zinc-600">
-            {item.key === "support_file_path" && formData?.[item.key] ? (
+            {item.key === "support_file_path" && formData.support_file_path ? (
               <>
                 <a
-                  href={fileURL || "#"}
+                  href={attachmentUrl(formData.support_file_path)}
                   download
                   target="_blank"
                   className="btn btn-sm btn-outline"
-                  onClick={async () => {
-                    if (!fileURL) {
-                      const url = await getPublicURL(formData[item.key]);
-                      setFileURL(url);
-                    }
-                  }}
                 >
                   View Document
                 </a>
               </>
             ) : (
-              formData?.[item.key] || ""
+              formData[item.key] ?? ""
             )}
           </div>
         </div>
