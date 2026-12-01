@@ -1,5 +1,6 @@
 "use client";
 
+import PageHeading from "../components/page-heading";
 import VerifyCard from "../components/verify/VerifyCard";
 import { api, type Campus, type FormRecord, type Profile } from "@/lib/flask-api/client";
 import { useEffect, useState } from "react";
@@ -47,11 +48,12 @@ export default function Test() {
   }, []);
 
   const renderSection = (title: string, forms: Form[]) => (
-    <>
-      <div className="mb-4">
-        <h1 className="text-1xl font-bold">{title}</h1>
-      </div>
-      <div className="flex flex-wrap gap-4">
+    <section className="workspace-panel p-4 sm:p-5">
+      <header className="mb-4 flex flex-wrap items-center gap-2.5">
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+        <span className="workspace-chip">{forms.length} {forms.length === 1 ? "form" : "forms"}</span>
+      </header>
+      <div className="workspace-card-grid">
         {forms.map((item) => (
           <VerifyCard
             key={item.id}
@@ -59,35 +61,31 @@ export default function Test() {
             status={item.status}
             date={new Date(item.created_at).toLocaleDateString()}
             time={new Date(item.created_at).toLocaleTimeString()}
-            campus_id={item.campus_name} // ✅ Campus name instead of campus_id
+            campus_id={item.campus_name}
             form_id={item.id}
             canReview={isAdmin && item.status === "Pending"}
           />
         ))}
         {forms.length === 0 && (
-          <p className="text-sm text-gray-500">No {title.toLowerCase()} forms.</p>
+          <p className="text-sm text-gray-500">No forms in this status.</p>
         )}
       </div>
-    </>
+    </section>
   );
 
   return (
-    <div className="flex flex-col p-4">
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold">Verify Forms</h1>
-      </div>
+    <div>
+      <PageHeading title="Verify Forms" description="Review submissions and check their status." />
 
-      {error ? <p role="alert">{error}</p> : loading ? (
-        <p>Loading...</p>
+      {error ? <p className="workspace-error" role="alert">{error}</p> : loading ? (
+        <p className="workspace-panel workspace-status">Loading forms…</p>
       ) : (
-        <>
+        <div className="grid gap-4">
           {renderSection("Pending for verification", pendingForms)}
           {renderSection("Rejected", rejectedForms)}
           {renderSection("Approved", approvedForms)}
-        </>
+        </div>
       )}
-
-      <div className="mt-6" />
     </div>
   );
 }

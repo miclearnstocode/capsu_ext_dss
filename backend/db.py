@@ -10,9 +10,9 @@ def db():
         g.db = pymysql.connect(
             host=os.getenv("MYSQL_HOST", "127.0.0.1"),
             port=int(os.getenv("MYSQL_PORT", "3306")),
-            user=os.getenv("MYSQL_USER", "capsu"),
-            password=os.environ["MYSQL_PASSWORD"],
-            database=os.getenv("MYSQL_DATABASE", "capsu_ext_dss"),
+            user=os.getenv("MYSQL_USER", "root"),
+            password=os.getenv("MYSQL_PASSWORD", ""),
+            database=os.getenv("MYSQL_DATABASE", "extension_dss"),
             charset="utf8mb4",
             cursorclass=DictCursor,
             init_command="SET time_zone = '+00:00'",

@@ -325,3 +325,18 @@ CREATE TABLE IF NOT EXISTS tbl_notifications (
   FOREIGN KEY (notified_to) REFERENCES tbl_users(id),
   FOREIGN KEY (notified_by) REFERENCES tbl_users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS login_attempt_limits (
+  ip_address VARCHAR(45) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  attempt_count TINYINT UNSIGNED NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  INDEX (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS registration_campus_requests (
+  user_id CHAR(36) PRIMARY KEY,
+  campus_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES tbl_users(id) ON DELETE CASCADE,
+  FOREIGN KEY (campus_id) REFERENCES campus(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

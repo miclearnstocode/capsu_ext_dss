@@ -7,10 +7,10 @@ The Next.js app uses a Flask API and MySQL. Flask handles accounts, sessions, ca
 Use Node.js, Python, and a running MySQL 8 server. In a MySQL administrative session, create an empty database and an application account. Replace the sample password.
 
 ```sql
-CREATE DATABASE capsu_ext_dss CHARACTER SET utf8mb4;
+CREATE DATABASE extension_dss CHARACTER SET utf8mb4;
 CREATE USER 'capsu'@'127.0.0.1' IDENTIFIED BY 'replace-with-a-local-password';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES
-ON capsu_ext_dss.* TO 'capsu'@'127.0.0.1';
+ON extension_dss.* TO 'capsu'@'127.0.0.1';
 ```
 
 From the repository root, start Flask in PowerShell.
@@ -18,6 +18,7 @@ From the repository root, start Flask in PowerShell.
 ```powershell
 python -m venv backend/.venv
 backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+$env:MYSQL_USER = 'capsu'
 $env:MYSQL_PASSWORD = 'replace-with-a-local-password'
 backend/.venv/Scripts/python.exe -m flask --app backend.app init-db
 backend/.venv/Scripts/python.exe -m backend.app
@@ -33,7 +34,7 @@ npm run dev
 Open [the local app](http://localhost:3000). New accounts are Staff and need a campus assignment before they can submit. In MySQL, add your actual campuses and reporting quarters and assign campus and role values to registered accounts.
 
 ```sql
-USE capsu_ext_dss;
+USE extension_dss;
 INSERT INTO campus (campus) VALUES ('Main Campus');
 INSERT INTO quarter (`quarter`, `year`) VALUES (1, 2026), (2, 2026), (3, 2026), (4, 2026);
 UPDATE tbl_users SET campus_id = (SELECT id FROM campus WHERE campus = 'Main Campus')
@@ -42,11 +43,30 @@ UPDATE tbl_users SET role = 'Admin'
 WHERE email = 'admin@example.edu';
 ```
 
-Flask defaults to MySQL at `127.0.0.1:3306`, user `capsu`, and database `capsu_ext_dss`. Override them with `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, and `MYSQL_DATABASE`. Set `MYSQL_SSL_CA` to the CA certificate path for a remote MySQL server using verified TLS. Set `UPLOAD_DIR` to a persistent directory for attachments. Its default is `backend/uploads`.
+Flask defaults to MySQL at `127.0.0.1:3306`, user `root`, an empty password, and database `extension_dss`. For local MySQL configured with passwordless root, create the database and omit the `MYSQL_USER` and `MYSQL_PASSWORD` assignments above. Set `MYSQL_USER` and `MYSQL_PASSWORD` explicitly for a dedicated app account. Override the connection address and database with `MYSQL_HOST`, `MYSQL_PORT`, and `MYSQL_DATABASE`. Set `MYSQL_SSL_CA` to the CA certificate path for a remote MySQL server using verified TLS. Set `UPLOAD_DIR` to a persistent directory for attachments. Its default is `backend/uploads`.
 
 For deployment, keep Flask private and set `FLASK_API_URL` in Next.js before building if Flask is at a different address. Serve Next.js over HTTPS and preserve the public Host header through the proxy. Secure session cookies are enabled by default in production. Serve Flask from the repository root using `backend/.venv/Scripts/waitress-serve.exe --listen=127.0.0.1:5400 backend.app:app`.
 
 Run `backend/.venv/Scripts/python.exe -m flask --app backend.app purge-sessions` periodically to remove expired sessions.
+
+## Registration and campus assignment
+
+Registration saves first and last names and optional middle name and position. It also lets users request a campus while their account has the Staff role. Run `init-db` after upgrading to add `registration_campus_requests`.
+
+After verifying the user's campus, a database administrator can review and approve the request.
+
+```sql
+SELECT u.email, c.campus
+FROM registration_campus_requests r
+JOIN tbl_users u ON u.id = r.user_id
+JOIN campus c ON c.id = r.campus_id
+WHERE u.campus_id IS NULL;
+
+UPDATE tbl_users u
+JOIN registration_campus_requests r ON r.user_id = u.id
+SET u.campus_id = r.campus_id
+WHERE u.email = 'staff@example.edu' AND u.campus_id IS NULL;
+```
 
 ## Database layout
 
@@ -76,3 +96,26 @@ backend/.venv/Scripts/python.exe -m flask --app backend.app import-supabase C:/p
 Seed `quarter` with the original quarter IDs when the training export contains `quarter_id`. For rows without a quarter ID, the importer uses the quarter of the training start date or the form creation date.
 
 The importer preserves IDs, checks that attachment files exist, and rolls back database inserts on failure. Confirm the exported rows use `Staff` or `Admin` roles and have valid campus and user references. Accounts with bcrypt password hashes can sign in with their existing passwords. Accounts without a usable password hash require a separate account migration. Users sign in again after cutover. New signups use a local password and start with an unassigned campus.
+
+## Sign-in rate limiting
+
+Run `init-db` against the configured app database after upgrading to create the login counter table. Flask allows five sign-in requests per IP in a 15-minute window, counting all requests to the login endpoint. Requests above the limit receive HTTP 429. The window starts with the first attempt and blocked requests do not extend it. Run `backend/.venv/Scripts/python.exe -m flask --app backend.app purge-login-limits` periodically to remove expired counters.
+
+In local development, Next.js and Flask communicate over loopback and share that IP's allowance. To track individual client IPs in a deployment, set a shared, random `LOGIN_PROXY_SECRET` in the Next.js and Flask server environments. Set `TRUSTED_CLIENT_IP_HEADER=X-Real-IP` in Next.js and configure your public reverse proxy to overwrite that header with the client address. Keep ports 3004 and 5400 private behind the proxy. Flask only trusts the client IP sent by Next.js when the shared secret matches.
+
+Use an ingress request limit as well to stop high-volume traffic before it reaches Next.js, including repeated page loads. For example, put these directives in the NGINX `http` and `server` contexts, respectively. This example assumes NGINX receives requests directly from clients.
+
+```nginx
+# In the http context
+limit_req_zone $binary_remote_addr zone=capsu_auth:10m rate=3r/s;
+
+# In the server context
+location ~ ^/(login|register)/?$ {
+    limit_req zone=capsu_auth burst=10 nodelay;
+    limit_req_status 429;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:3004;
+}
+```

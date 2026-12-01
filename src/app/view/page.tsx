@@ -1,5 +1,6 @@
 'use client';
 
+import PageHeading from "../components/page-heading";
 import { useEffect, useState } from 'react';
 import { api, attachmentUrl, type Campus, type Profile } from "@/lib/flask-api/client";
 
@@ -88,15 +89,17 @@ export default function Page() {
     }, [campusId, selectedForm]);
 
     return (
-        <div className="p-6">
-            {error && <p role="alert">{error}</p>}
-            <div className="mb-4">
-                <label htmlFor="form-select" className="mr-2 font-semibold">Select Form:</label>
+        <div>
+            <PageHeading title="View Records" description="Browse approved extension records by form and campus." />
+            {error && <p role="alert" className="workspace-error mb-4">{error}</p>}
+            <div className="workspace-panel mb-4 flex flex-wrap items-end gap-4 p-4">
+            <div className="min-w-44 max-w-full flex-1 sm:flex-none">
+                <label htmlFor="form-select" className="mb-2 block text-sm font-semibold">Form</label>
                 <select
                     id="form-select"
                     value={selectedForm}
                     onChange={e => setSelectedForm(e.target.value)}
-                    className="border px-2 py-1 rounded"
+                    className="select select-bordered"
                 >
                     {FORM_OPTIONS.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -105,13 +108,13 @@ export default function Page() {
             </div>
 
             {role === 'Admin' && (
-                <div className="mb-4">
-                    <label htmlFor="campus-select" className="mr-2 font-semibold">Select Campus:</label>
+                <div className="min-w-44 max-w-full flex-1 sm:flex-none">
+                    <label htmlFor="campus-select" className="mb-2 block text-sm font-semibold">Campus</label>
                     <select
                         id="campus-select"
                         value={selectedCampusId ?? ''}
                         onChange={e => setSelectedCampusId(Number(e.target.value))}
-                        className="border px-2 py-1 rounded"
+                        className="select select-bordered"
                     >
                         {campuses.map(campus => (
                             <option key={campus.id} value={campus.id}>{campus.campus}</option>
@@ -119,56 +122,58 @@ export default function Page() {
                     </select>
                 </div>
             )}
+            </div>
 
             {(role === 'Staff' || role === 'Admin') && (
-                <div>
-                    <h2 className="text-lg font-bold mb-2">
+                <section className="workspace-panel">
+                    <h2 className="p-4 text-lg font-semibold tracking-tight">
                         {role === 'Staff' ? 'My Campus Accepted Training Activities' : 'Accepted Training Activities for Selected Campus'}
                     </h2>
                     {loading ? (
-                        <div>Loading...</div>
+                        <p className="workspace-status">Loading records…</p>
                     ) : (
-                        <table className="min-w-full border">
+                        <div className="workspace-table-frame" tabIndex={0} role="region" aria-label="Approved training records">
+                        <table className="workspace-table">
                             <thead>
                                 <tr>
-                                    <th className="border px-2 py-1">Form_ID</th>
-                                    <th className="border px-2 py-1">Created At</th>
-                                    <th className="border px-2 py-1">Training</th>
-                                    <th className="border px-2 py-1">Venue</th>
-                                    <th className="border px-2 py-1">Date From</th>
-                                    <th className="border px-2 py-1">Date To</th>
-                                    <th className="border px-2 py-1">Duration</th>
-                                    <th className="border px-2 py-1"># Persons Trained</th>
-                                    <th className="border px-2 py-1">Weight Persons Trained</th>
-                                    <th className="border px-2 py-1"># Trainees Surveyed</th>
-                                    <th className="border px-2 py-1"># Clients Rate</th>
-                                    <th className="border px-2 py-1"># Clients Timeliness</th>
-                                    <th className="border px-2 py-1">Remarks</th>
-                                    <th className="border px-2 py-1">Submitted By</th>
-                                    <th className="border px-2 py-1">5 Rate</th>
-                                    <th className="border px-2 py-1">4 Rate</th>
-                                    <th className="border px-2 py-1">3 Rate</th>
-                                    <th className="border px-2 py-1">2 Rate</th>
-                                    <th className="border px-2 py-1">1 Rate</th>
-                                    <th className="border px-2 py-1">5 Timeliness</th>
-                                    <th className="border px-2 py-1">4 Timeliness</th>
-                                    <th className="border px-2 py-1">3 Timeliness</th>
-                                    <th className="border px-2 py-1">2 Timeliness</th>
-                                    <th className="border px-2 py-1">1 Timeliness</th>
-                                    <th className="border px-2 py-1">Supporting Document</th>
+                                    <th>Form ID</th>
+                                    <th>Created At</th>
+                                    <th>Training</th>
+                                    <th>Venue</th>
+                                    <th>Date From</th>
+                                    <th>Date To</th>
+                                    <th>Duration</th>
+                                    <th># Persons Trained</th>
+                                    <th>Weight Persons Trained</th>
+                                    <th># Trainees Surveyed</th>
+                                    <th># Clients Rate</th>
+                                    <th># Clients Timeliness</th>
+                                    <th>Remarks</th>
+                                    <th>Submitted By</th>
+                                    <th>5 Rate</th>
+                                    <th>4 Rate</th>
+                                    <th>3 Rate</th>
+                                    <th>2 Rate</th>
+                                    <th>1 Rate</th>
+                                    <th>5 Timeliness</th>
+                                    <th>4 Timeliness</th>
+                                    <th>3 Timeliness</th>
+                                    <th>2 Timeliness</th>
+                                    <th>1 Timeliness</th>
+                                    <th>Supporting Document</th>
                                     {/* Add more columns as needed */}
                                 </tr>
                             </thead>
                             <tbody>
                                 {activities.length === 0 ? (
                                     <tr>
-                                        <td className="border px-2 py-1 text-center" colSpan={4}>No records found.</td>
+                                        <td className="text-center" colSpan={25}>No records found.</td>
                                     </tr>
                                 ) : (
                                     activities.map(activity => (
                                         <tr key={activity.id}>
-                                            <td className="border px-2 py-1">{activity.form_id}</td>
-                                            <td className="border px-2 py-1">
+                                            <td>{activity.form_id}</td>
+                                            <td>
                                                 {new Date(activity.created_at).toLocaleString('en-US', {
                                                     hour: 'numeric',
                                                     minute: '2-digit',
@@ -178,9 +183,9 @@ export default function Page() {
                                                     year: 'numeric'
                                                 })}
                                             </td>
-                                            <td className="border px-2 py-1">{activity.training}</td>
-                                            <td className="border px-2 py-1">{activity.venue}</td>
-                                            <td className="border px-2 py-1">
+                                            <td>{activity.training}</td>
+                                            <td>{activity.venue}</td>
+                                            <td>
                                                 {activity.date_from
                                                     ? new Date(activity.date_from).toLocaleDateString('en-US', {
                                                         month: 'long',
@@ -189,7 +194,7 @@ export default function Page() {
                                                     })
                                                     : ''}
                                             </td>
-                                            <td className="border px-2 py-1">
+                                            <td>
                                                 {activity.date_to
                                                     ? new Date(activity.date_to).toLocaleDateString('en-US', {
                                                         month: 'long',
@@ -198,25 +203,25 @@ export default function Page() {
                                                     })
                                                     : ''}
                                             </td>
-                                            <td className="border px-2 py-1">{activity.duration}</td>
-                                            <td className="border px-2 py-1">{activity.num_persons_trained}</td>
-                                            <td className="border px-2 py-1">{activity.weight_persons_trained}</td>
-                                            <td className="border px-2 py-1">{activity.num_trainees_surveyed}</td>
-                                            <td className="border px-2 py-1">{activity.num_clients_rate}</td>
-                                            <td className="border px-2 py-1">{activity.num_clients_timeliness}</td>
-                                            <td className="border px-2 py-1">{activity.remarks}</td>
-                                            <td className="border px-2 py-1">{activity.submitted_by}</td>
-                                            <td className="border px-2 py-1">{activity["5_rate"]}</td>
-                                            <td className="border px-2 py-1">{activity["4_rate"]}</td>
-                                            <td className="border px-2 py-1">{activity["3_rate"]}</td>
-                                            <td className="border px-2 py-1">{activity["2_rate"]}</td>
-                                            <td className="border px-2 py-1">{activity["1_rate"]}</td>
-                                            <td className="border px-2 py-1">{activity["5_timeliness"]}</td>
-                                            <td className="border px-2 py-1">{activity["4_timeliness"]}</td>
-                                            <td className="border px-2 py-1">{activity["3_timeliness"]}</td>
-                                            <td className="border px-2 py-1">{activity["2_timeliness"]}</td>
-                                            <td className="border px-2 py-1">{activity["1_timeliness"]}</td>
-                                            <td className="border px-2 py-1">
+                                            <td>{activity.duration}</td>
+                                            <td>{activity.num_persons_trained}</td>
+                                            <td>{activity.weight_persons_trained}</td>
+                                            <td>{activity.num_trainees_surveyed}</td>
+                                            <td>{activity.num_clients_rate}</td>
+                                            <td>{activity.num_clients_timeliness}</td>
+                                            <td>{activity.remarks}</td>
+                                            <td>{activity.submitted_by}</td>
+                                            <td>{activity["5_rate"]}</td>
+                                            <td>{activity["4_rate"]}</td>
+                                            <td>{activity["3_rate"]}</td>
+                                            <td>{activity["2_rate"]}</td>
+                                            <td>{activity["1_rate"]}</td>
+                                            <td>{activity["5_timeliness"]}</td>
+                                            <td>{activity["4_timeliness"]}</td>
+                                            <td>{activity["3_timeliness"]}</td>
+                                            <td>{activity["2_timeliness"]}</td>
+                                            <td>{activity["1_timeliness"]}</td>
+                                            <td>
                                                 {activity.support_file_path ? (
                                                   <>
                                                     <a
@@ -239,8 +244,9 @@ export default function Page() {
                                 )}
                             </tbody>
                         </table>
+                        </div>
                     )}
-                </div>
+                </section>
             )}
         </div>
     );

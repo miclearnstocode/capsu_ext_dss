@@ -1,11 +1,5 @@
-"use client";
+import type { ReactNode } from "react";
 
-
-export default function Heading({children,}: Readonly<{children: React.ReactNode;}>) {
-    
-    return (
-        <span className="mb-2 text-3xl font-bold text-gray-900 flex">
-            {children}
-        </span>      
-    );
+export default function Heading({ children }: { children: ReactNode }) {
+  return <h1>{children}</h1>;
 }

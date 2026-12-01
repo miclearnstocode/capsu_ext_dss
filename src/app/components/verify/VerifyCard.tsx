@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { ArrowUpRight, ClipboardCheck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/flask-api/client";
 import A1A2A3Form from "./A1A2A3/Form";
 
@@ -21,6 +22,7 @@ export default function VerifyCard({
   campus_id: string;
   canReview: boolean;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState<
@@ -43,48 +45,47 @@ export default function VerifyCard({
     }
   };
 
-  const toggleModal = () => {
-    setApprovalStatus("");
-    setShowModal(!showModal);
-  };
+  useEffect(() => {
+    if (showModal && dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+    }
+  }, [showModal]);
 
   return (
     <>
-      <div
-        onClick={toggleModal}
-        className={`flex flex-col w-1/6 m-3 p-2 rounded-lg shadow-lg border-2 cursor-pointer
-                bg-white hover:bg-blue-200 border-gray-300
-                transition duration-300 ease-in-out`}
+      <button
+        type="button"
+        onClick={() => {
+          setApprovalStatus("");
+          setShowModal(true);
+        }}
+        aria-haspopup="dialog"
+        className="flex min-w-0 cursor-pointer items-start gap-3 rounded-2xl border border-[#e4eafa] bg-[#f8faff] p-4 text-left transition-colors hover:border-blue-300"
       >
-        <h1 className="text-2xl font-bold">{form}</h1>
-        <span
-          className={`self-start inline-block text-sm px-1 py-0.5 rounded ${
-            status === "Pending"
-              ? "bg-yellow-200"
-              : status === "Rejected"
-              ? "bg-red-200"
-              : status === "Approved"
-              ? "bg-green-200"
-              : ""
-          }`}
-        >
-          {status}
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 text-violet-700">
+          <ClipboardCheck aria-hidden="true" className="size-5" />
         </span>
-        <p className="text-sm font-semibold">{date}</p>
-        <p className="text-sm font-semibold">{time}</p>
-        <p className="text-sm">{campus_id}</p>
-        <p className="text-sm">{form_id}</p>
-      </div>
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="font-semibold text-[#10163e]">{form}</span>
+          <span className="text-sm text-[#515d82]">{campus_id}</span>
+          <span className="text-xs text-[#515d82]">Form #{form_id} · {date} · {time}</span>
+          <span className={`mt-1 w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${
+            status === "Pending" ? "bg-amber-100 text-amber-800" :
+            status === "Rejected" ? "bg-rose-100 text-rose-800" :
+            status === "Approved" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
+          }`}>{status}</span>
+        </span>
+        <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-[#515d82]" />
+      </button>
 
-      {/* DaisyUI Modal */}
       {showModal && (
-        <dialog className="modal modal-open">
-          <div className="modal-box max-w-2xl">
-            <div className="sticky top-0 z-10 bg-white pb-2 mb-2 border-b border-gray-200">
-              <h3 className="font-bold text-lg">Form {form} Details</h3>
+        <dialog ref={dialog} className="modal" onClose={() => setShowModal(false)} aria-labelledby={`review-heading-${form_id}`}>
+          <div className="modal-box workspace-panel max-w-2xl">
+            <div className="sticky top-0 z-10 mb-2 border-b border-blue-100 bg-white pb-3">
+              <h3 id={`review-heading-${form_id}`} className="text-lg font-semibold tracking-tight">Form {form} Details</h3>
 
               {canReview && (
-                <div className="flex items-center gap-4 mt-2">
+                <div className="mt-3 flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2">
                     <input
                       type="radio"
@@ -139,7 +140,7 @@ export default function VerifyCard({
             )}
 
             <div className="modal-action">
-              <button className="btn" onClick={toggleModal}>
+              <button className="btn btn-outline" onClick={() => dialog.current?.close()}>
                 Close
               </button>
             </div>

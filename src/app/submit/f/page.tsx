@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import Heading from "@/app/components/typography/Heading";
 import Subheading from "@/app/components/typography/Subheading";
 export default function Test() {
@@ -37,12 +38,12 @@ export default function Test() {
     ];
 
     return (
-        <div className="flex flex-col gap-5 p-10 bg-white rounded-lg shadow-md">
+        <div className="workspace-form">
         
         <div className="breadcrumbs text-sm">
             <ul>
-                <li><a>Home</a></li>
-                <li><a>Submit Documents</a></li>
+                <li><Link href="/">Home</Link></li>
+                <li><Link href="/submit">Submit Documents</Link></li>
                 <li>F</li>
             </ul>
         </div>
@@ -51,7 +52,7 @@ export default function Test() {
                 <Heading>F Form</Heading>    
                 <Subheading>Plantilla position faculty and staff engaged in extension and community services</Subheading>
                 </div>
-            <div className="flex flex-col gap-4">
+            <div className="workspace-panel workspace-form-fields">
                 {data_items.map((item) => {
                     const renderField = () => {
                         switch (item.type) {

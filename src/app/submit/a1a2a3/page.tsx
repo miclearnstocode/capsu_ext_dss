@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import Heading from "@/app/components/typography/Heading";
 import Subheading from "@/app/components/typography/Subheading";
 import { api } from "@/lib/flask-api/client";
@@ -17,7 +18,6 @@ export default function Test() {
   const [quarterId, setQuarterId] = useState("");
   const [quarterError, setQuarterError] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState("");
   const [rateError, setRateError] = useState("");
   const [timelinessError, setTimelinessError] = useState("");
 
@@ -85,7 +85,7 @@ export default function Test() {
   async function submitForm() {
     try {
       setLoading(true);
-      if (!quarterId || error || rateError || timelinessError) {
+      if (!quarterId || rateError || timelinessError) {
         alert("Please fix the validation errors before submitting.");
         return;
       }
@@ -152,10 +152,11 @@ export default function Test() {
     });
   };
 
+  const { duration: trainingDuration, num_persons_trained: personsTrained } = formData;
   useEffect(() => {
-    const duration = parseInt(String(formData["duration"] || 0), 10);
+    const duration = parseInt(String(trainingDuration || 0), 10);
     const numPersonsTrained = parseInt(
-      String(formData["num_persons_trained"] || 0),
+      String(personsTrained || 0),
       10
     );
 
@@ -181,7 +182,7 @@ export default function Test() {
       num_trainees_surveyed: numPersonsTrained,
       weight_persons_trained: productWeight,
     }));
-  }, [formData["num_persons_trained"], formData["duration"]]);
+  }, [personsTrained, trainingDuration]);
 
   useEffect(() => {
     if (formData.date_from && formData.date_to) {
@@ -204,21 +205,21 @@ export default function Test() {
     }
   }, [formData.date_from, formData.date_to]);
   return (
-    <div className="flex flex-col gap-5 p-10 bg-white rounded-lg shadow-md">
+    <div className="workspace-form">
       <div className="breadcrumbs text-sm">
         <ul>
           <li>
-            <a>Home</a>
+            <Link href="/">Home</Link>
           </li>
           <li>
-            <a>Submit Documents</a>
+            <Link href="/submit">Submit Documents</Link>
           </li>
           <li>A.1 A.2 A.3</li>
         </ul>
       </div>
 
       <div className="flex flex-col">
-        <Heading>A.1 Form</Heading>
+        <Heading>A1, A2 and A3 Training Form</Heading>
         <Subheading>
           <ul>
             <li>Training activities implemented</li>
@@ -229,8 +230,8 @@ export default function Test() {
         </Subheading>
       </div>
 
-      <div className="flex flex-col gap-4">
-        <form>
+      <div className="workspace-panel">
+        <form className="workspace-form-fields">
           <fieldset className="fieldset">
             <label htmlFor="reporting-quarter" className="fieldset-legend">Reporting quarter</label>
             <select
@@ -252,24 +253,6 @@ export default function Test() {
             const renderField = () => {
               switch (item.type) {
                 case "text":
-                  const rateKeys = [
-                    "5_rate",
-                    "4_rate",
-                    "3_rate",
-                    "2_rate",
-                    "1_rate",
-                  ];
-                  const timelinessKeys = [
-                    "5_timeliness",
-                    "4_timeliness",
-                    "3_timeliness",
-                    "2_timeliness",
-                    "1_timeliness",
-                  ];
-
-                  const isRateGroup = rateKeys.includes(item.key);
-                  const isTimelinessGroup = timelinessKeys.includes(item.key);
-
                   const isLastRate = item.key === "1_rate";
                   const isLastTimeliness = item.key === "1_timeliness";
 

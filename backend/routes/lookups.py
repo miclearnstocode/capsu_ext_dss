@@ -21,3 +21,10 @@ def quarters():
     with db().cursor() as cursor:
         cursor.execute("SELECT id, `quarter`, `year` FROM quarter ORDER BY `year` DESC, `quarter` DESC")
         return jsonify(cursor.fetchall())
+
+
+@blueprint.get("/registration/campuses")
+def registration_campuses():
+    with db().cursor() as cursor:
+        cursor.execute("SELECT CAST(id AS CHAR) AS id, campus FROM campus ORDER BY campus")
+        return jsonify(cursor.fetchall())

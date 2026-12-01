@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Profile } from "@/lib/flask-api/client";
 
-export default function TestComponent({ userId }: { userId: string }) {
+export default function TestComponent() {
   const [loading, setLoading] = useState(true);
 
   const [firstName, setFirstName] = useState<string | null>(null);
@@ -29,19 +29,22 @@ export default function TestComponent({ userId }: { userId: string }) {
         setRole(data.role);
         setPosition(data.position);
       }
-    } catch (error) {
+    } catch {
       alert("Error loading user data!");
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, []);
 
   useEffect(() => {
     getProfile();
   }, [getProfile]);
 
+  if (loading) return <p className="workspace-panel workspace-status">Loading profile…</p>;
+
   return (
-    <div className="flex-col static">
+    <div className="workspace-form">
+      <div className="workspace-panel workspace-form-fields">
       {[
         {
           id: "firstName",
@@ -89,6 +92,7 @@ export default function TestComponent({ userId }: { userId: string }) {
           />
         </div>
       ))}
+      </div>
     </div>
   );
 }

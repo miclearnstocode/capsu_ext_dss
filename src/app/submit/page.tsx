@@ -1,5 +1,6 @@
 "use client";
 
+import PageHeading from "../components/page-heading";
 import SubmitButtonCard from "../components/submit/SubmitButtonCard";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -29,23 +30,17 @@ export default function Test() {
     const [selectedForm, setSelectedForm] = useState<string | null>(null);
 
     const handleSubmit = () => {
-        if (selectedForm) {
-            router.push(`/submit/${encodeURIComponent(selectedForm)}`);
-        } else {
-            alert("Please select a form first.");
-        }
+        if (selectedForm) router.push(`/submit/${encodeURIComponent(selectedForm)}`);
     };
 
     return (
-        <div className="flex flex-col p-4">
-            <div className="mb-4">
-                <h1 className="text-2xl font-bold">Submit Documents</h1>
-            </div>
+        <div>
+            <PageHeading title="Submit Documents" description="Choose a form to open." />
 
-            <div className="flex flex-wrap">
-                {forms.map((item, index) => (
+            <div className="workspace-card-grid">
+                {forms.map((item) => (
                     <SubmitButtonCard
-                        key={index}
+                        key={item.url}
                         title={item.type}
                         value={item.description}
                         selected={selectedForm === item.url}
@@ -57,9 +52,10 @@ export default function Test() {
             <div className="mt-6">
                 <button
                     onClick={handleSubmit}
-                    className="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 transition"
+                    disabled={!selectedForm}
+                    className="btn btn-primary px-6"
                 >
-                    Submit
+                    Open form
                 </button>
             </div>
         </div>

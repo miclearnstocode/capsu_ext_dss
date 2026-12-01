@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, notificationMessage, type NotificationList } from "@/lib/flask-api/client";
 import Link from "next/link";
+import { Bell, ChevronRight } from "lucide-react";
+import PageHeading from "../components/page-heading";
 
 type MappedNotification = {
   id: string;
@@ -13,6 +15,7 @@ type MappedNotification = {
 
 export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [notifications, setNotifications] = useState<MappedNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -29,7 +32,7 @@ export default function NotificationsPage() {
       setUnreadCount(unread);
       if (unread) await api<void>("/notifications", { method: "PATCH" });
     } catch {
-      alert("Error loading notifications!");
+      setError("Unable to load notifications.");
     } finally {
       setLoading(false);
     }
@@ -40,31 +43,29 @@ export default function NotificationsPage() {
   }, [fetchNotifications]);
 
   return (
-    <div className="flex flex-col p-4 max-w-xl mx-auto">
-      <div className="flex items-center gap-2 mb-4">
-        <h1 className="text-2xl font-bold">Notifications</h1>
-        <span className="badge badge-primary">{unreadCount} unread</span>
-      </div>
-      {loading ? (
-        <div>Loading...</div>
+    <div>
+      <PageHeading
+        title="Notifications"
+        description="Track updates to your submissions."
+        action={<span className="workspace-chip">{unreadCount} unread</span>}
+      />
+      {error ? <p className="workspace-error" role="alert">{error}</p> : loading ? (
+        <p className="workspace-panel workspace-status">Loading notifications…</p>
       ) : notifications.length === 0 ? (
-        <div>No notifications available</div>
+        <p className="workspace-panel workspace-status">No notifications yet.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="grid max-w-4xl gap-3">
           {notifications.map((notification) => (
             <li key={notification.id}>
-              <Link
-                href="/verify"
-                className={`block p-3 rounded border cursor-pointer transition ${
-                  notification.read_by_user === "unread"
-                    ? "bg-blue-50 border-blue-300 font-semibold hover:bg-blue-100"
-                    : "bg-white border-gray-200 hover:bg-gray-100"
-                }`}
-              >
-                <div className="text-base">{notification.message}</div>
-                <div className="text-xs italic text-gray-500">
-                  Time: {notification.created_at}
-                </div>
+              <Link href="/verify" className={`workspace-panel flex items-center gap-3 p-4 transition-colors hover:border-blue-300 ${notification.read_by_user === "unread" ? "ring-1 ring-blue-200" : ""}`}>
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-700">
+                  <Bell aria-hidden="true" className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">{notification.message}</span>
+                  <span className="mt-1 block text-xs text-[#515d82]">{notification.created_at}</span>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[#515d82]" />
               </Link>
             </li>
           ))}

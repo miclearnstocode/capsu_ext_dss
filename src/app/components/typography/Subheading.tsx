@@ -1,11 +1,5 @@
-"use client";
+import type { ReactNode } from "react";
 
-
-export default function Subheading({children,}: Readonly<{children: React.ReactNode;}>) {
-    
-    return (
-        <span className="text-xs text-gray-900 flex">
-            {children}
-        </span>      
-    );
+export default function Subheading({ children }: { children: ReactNode }) {
+  return <div className="workspace-form-description">{children}</div>;
 }

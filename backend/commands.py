@@ -41,3 +41,13 @@ def purge_sessions():
         removed = cursor.execute("DELETE FROM sessions WHERE expires_at <= UTC_TIMESTAMP()")
     db().commit()
     click.echo(f"Deleted {removed} expired sessions.")
+
+
+@click.command("purge-login-limits")
+def purge_login_limits():
+    """Delete expired login attempt counters."""
+    connection = db()
+    with connection.cursor() as cursor:
+        removed = cursor.execute("DELETE FROM login_attempt_limits WHERE expires_at <= UTC_TIMESTAMP(6)")
+    connection.commit()
+    click.echo(f"Deleted {removed} expired login attempt counters.")

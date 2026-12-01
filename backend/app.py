@@ -40,7 +40,7 @@ def create_app():
     for module in (sessions, profile, lookups, forms, training, attachments, notifications):
         app.register_blueprint(module.blueprint)
 
-    for command in (commands.init_db, commands.import_supabase, commands.purge_sessions):
+    for command in (commands.init_db, commands.import_supabase, commands.purge_sessions, commands.purge_login_limits):
         app.cli.add_command(command)
 
     return app
