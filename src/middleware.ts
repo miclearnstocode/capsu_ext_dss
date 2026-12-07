@@ -16,6 +16,7 @@ export async function middleware(request: NextRequest) {
 
   const token = request.cookies.get("capsu_session")?.value;
   const { pathname } = request.nextUrl;
+  if (pathname === "/privacy-policy" || pathname === "/terms-of-use") return NextResponse.next();
   const publicAuthPage = ["/login", "/register"].includes(pathname);
   if (!token) {
     return publicAuthPage ? NextResponse.next() : NextResponse.redirect(new URL("/login", request.url));

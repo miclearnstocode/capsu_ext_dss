@@ -44,3 +44,4 @@ next-env.d.ts
 backend/.venv/
 backend/uploads/
 __pycache__/
+/backend/rdesystem.json

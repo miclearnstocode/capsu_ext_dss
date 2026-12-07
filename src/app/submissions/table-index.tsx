@@ -110,8 +110,12 @@ export default function SubmissionTableIndex() {
       <dialog
         ref={dialog}
         aria-labelledby="submission-dialog-title"
-        onCancel={(event) => event.preventDefault()}
-        onClose={() => setSelectedTable(null)}
+        onCancel={(event) => {
+          if (event.target === event.currentTarget) event.preventDefault();
+        }}
+        onClose={(event) => {
+          if (event.target === event.currentTarget) setSelectedTable(null);
+        }}
         className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-6xl overflow-hidden rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/50"
       >
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col">

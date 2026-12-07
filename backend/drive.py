@@ -22,7 +22,7 @@ def drive_service():
     return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
-def drive_folder(files, root, names):
+def drive_folder(files, root, names, submission_folder, submission_key):
     lock = "capsu-drive-" + sha256(root.encode()).hexdigest()[:48]
     with db().cursor() as cursor:
         cursor.execute("SELECT GET_LOCK(%s, 30) AS acquired", (lock,))
@@ -31,17 +31,20 @@ def drive_folder(files, root, names):
         try:
             for name in names:
                 root = child_folder(files, root, name)
-            return root
+            return child_folder(files, root, submission_folder, submission_key=submission_key)
         finally:
             cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
 
 
-def child_folder(files, parent, name):
+def child_folder(files, parent, name, *, submission_key=None):
     escaped_name = name.replace("\\", "\\\\").replace("'", "\\'")
-    query = (
-        f"'{parent}' in parents and name = '{escaped_name}' "
-        f"and mimeType = '{FOLDER_MIME}' and trashed = false"
-    )
+    body = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent]}
+    if submission_key is None:
+        match = f"name = '{escaped_name}'"
+    else:
+        body["appProperties"] = {"capsuSubmission": submission_key}
+        match = f"appProperties has {{ key='capsuSubmission' and value='{submission_key}' }}"
+    query = f"'{parent}' in parents and {match} and mimeType = '{FOLDER_MIME}' and trashed = false"
     token = None
     while True:
         result = files.list(
@@ -53,20 +56,28 @@ def child_folder(files, parent, name):
         token = result.get("nextPageToken")
         if not token:
             return files.create(
-                body={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
+                body=body,
                 fields="id", supportsAllDrives=True,
             ).execute()["id"]
 
 
-def upload_pdfs(uploads, folders):
-    folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID")
+def upload_pdfs(uploads, folders, submission_folder, submission_key):
+    folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "").strip()
     if not folder_id:
-        abort(503, "Attachment storage is unavailable.")
-    try:
-        from googleapiclient.http import MediaIoBaseUpload
+        current_app.logger.error("Google Drive uploads require GOOGLE_DRIVE_FOLDER_ID.")
+        abort(503, "PDF uploads are unavailable because the Google Drive folder is not configured.")
 
+    try:
+        from google.auth.exceptions import DefaultCredentialsError, RefreshError
+        from googleapiclient.errors import HttpError
+        from googleapiclient.http import MediaIoBaseUpload
+    except ImportError:
+        current_app.logger.exception("Google Drive upload dependencies are missing")
+        abort(503, "PDF uploads are unavailable because the server's Google Drive integration is not installed.")
+
+    try:
         files = drive_service().files()
-        parent = drive_folder(files, folder_id, folders)
+        parent = drive_folder(files, folder_id, folders, submission_folder, submission_key)
         for stream, filename in uploads:
             result = files.create(
                 body={"name": filename, "parents": [parent]},
@@ -75,9 +86,19 @@ def upload_pdfs(uploads, folders):
                 supportsAllDrives=True,
             ).execute()
             yield REFERENCE_PREFIX + result["id"]
+    except (DefaultCredentialsError, RefreshError):
+        current_app.logger.exception("Google Drive upload credentials could not be loaded or refreshed")
+        abort(503, "PDF uploads are unavailable because the server's Google Drive credentials are missing or invalid.")
+    except HttpError as error:
+        current_app.logger.exception("Google Drive rejected the PDF upload")
+        if error.resp.status in (403, 404):
+            abort(503, "Google Drive could not access or write to the upload folder. Ask an administrator to check the folder permissions and storage.")
+        if error.resp.status == 401:
+            abort(503, "Google Drive rejected the server's upload credentials.")
+        abort(503, "Google Drive could not upload the PDFs. Try again later.")
     except Exception:
         current_app.logger.exception("Google Drive upload failed")
-        abort(503, "Attachment storage is unavailable.")
+        abort(503, "Google Drive could not upload the PDFs. Try again later.")
 
 
 def download_pdf(reference):

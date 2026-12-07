@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pymysql
+from dotenv import load_dotenv
 from flask import Flask, current_app, jsonify
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
@@ -30,6 +31,7 @@ class ISOJSONProvider(DefaultJSONProvider):
 
 
 def create_app():
+    load_dotenv(Path(__file__).with_name(".env"))
     app = Flask(__name__)
     app.json = ISOJSONProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024

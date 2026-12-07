@@ -6,8 +6,9 @@ import { useEffect, useState } from "react";
 import PageHeading from "../components/page-heading";
 import { api } from "@/lib/flask-api/client";
 import SubmissionAttachmentLinks, { hasSubmissionAttachments, type SubmissionRecord } from "../submissions/submission-attachments";
+import SubmissionTextCell from "../submissions/submission-text-cell";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "../submissions/quarter-select";
-import { cellValue, friendlyLabel, SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
+import { friendlyLabel, SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
 
 type Submission = SubmissionRecord & {
   submission_type: string;
@@ -113,7 +114,7 @@ export default function ViewRecordsPage() {
                             {columns.map((column) => (
                               <td key={column}>
                                 <div className="max-w-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                                  {column === "quarter_id" ? quarterLabel(quarters, row[column]) : cellValue(row[column])}
+                                  {column === "quarter_id" ? quarterLabel(quarters, row[column]) : <SubmissionTextCell field={column} value={row[column]} />}
                                 </div>
                               </td>
                             ))}

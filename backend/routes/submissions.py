@@ -168,18 +168,30 @@ EDITABLE_FIELDS = {
 REVIEW_DECISIONS = ("Hold", "Accepted", "Rejected")
 DECISIONS = ("Pending", *REVIEW_DECISIONS)
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-ATTACHMENT_FORM_NAMES = {
-    "adopters_engaged": "Adopters",
-    "advisory_services": "Advisory",
-    "awards_recognitions": "Awards",
-    "extension_programs": "List of Extension Program",
-    "extension_projects": "Linkages",
-    "extension_publications": "IEC Materials",
-    "faculty_involvement": "Faculty Involvement",
-    "seminars_attended": "Training & Seminars",
-    "student_involvement": "Students Involvement",
-    "trainings": "Training Final",
-    "viable_demo_projects": "Viable Demo Project",
+ATTACHMENT_FOLDERS = {
+    "adopters_engaged": ("Adopters", "adopter_name"),
+    "advisory_services": ("Advisory", "title"),
+    "awards_recognitions": ("Awards", "award_title"),
+    "extension_programs": ("List of Extension Program", "program_name"),
+    "extension_projects": ("Linkages", "project_name"),
+    "extension_publications": ("IEC Materials", "title"),
+    "faculty_involvement": ("Faculty Involvement", "faculty_name"),
+    "seminars_attended": ("Training & Seminars", "title"),
+    "student_involvement": ("Students Involvement", "student_name"),
+    "trainings": ("Training Final", "title"),
+    "viable_demo_projects": ("Viable Demo Project", "demo_project_name"),
+}
+
+
+PRIMARY_DRIVE_METADATA_TABLES = {
+    "advisory_services",
+    "awards_recognitions",
+    "extension_programs",
+    "extension_projects",
+    "extension_publications",
+    "faculty_involvement",
+    "seminars_attended",
+    "trainings",
 }
 
 
@@ -316,30 +328,49 @@ def submission_payload():
     return request.form.to_dict(), uploads
 
 
-def save_attachments(cursor, uploads, table_name, submission_id, quarter, uploaded_refs):
+def save_attachments(cursor, uploads, table_name, submission_id, submission, quarter, uploaded_refs):
     column = campus_column(cursor)
     cursor.execute(f"SELECT {column} AS campus FROM campus WHERE id = %s", (g.user["campus_id"],))
     campus = cursor.fetchone()
     if not campus:
         abort(400, "Your account needs a campus assignment before you can upload attachments.")
     label = quarter["name"] if "name" in quarter else f'Q{quarter["quarter"]} {quarter["year"]}'
-    folders = (campus["campus"], label, ATTACHMENT_FORM_NAMES[table_name])
+    form_name, title_field = ATTACHMENT_FOLDERS[table_name]
+    title = re.sub(r"[/\\\x00-\x1f\x7f]+", " ", submission.get(title_field) or "")
+    title = " ".join(title.split())[:120].rstrip() or "Submission"
+    folder_name = f"{title} (#{submission_id})"
+    submission_key = f"{table_name}:{submission_id}"
+    folders = (campus["campus"], label, form_name)
 
     files = [(stream, f"{submission_id} - {name}") for _, stream, name in uploads]
-    for (target, _, name), reference in zip(uploads, upload_pdfs(files, folders), strict=True):
+    for (target, _, name), reference in zip(uploads, upload_pdfs(files, folders, folder_name, submission_key), strict=True):
         uploaded_refs.append(reference)
+        drive_id = reference.removeprefix(REFERENCE_PREFIX)
+        drive_url = f"https://drive.google.com/file/d/{drive_id}/view"
         if isinstance(target, int):
             cursor.execute(
-                """UPDATE submission_attachments SET filename = %s, storage_reference = %s
+                """UPDATE submission_attachments SET filename = %s, storage_reference = %s,
+                       drive_id = %s, drive_view_url = %s
                    WHERE submission_type = %s AND submission_id = %s AND id = %s""",
-                (name, reference, table_name, submission_id, target),
+                (name, reference, drive_id, drive_url, table_name, submission_id, target),
             )
         else:
             cursor.execute(
-                """INSERT INTO submission_attachments (submission_type, submission_id, filename, storage_reference)
-                   VALUES (%s, %s, %s, %s)""",
-                (table_name, submission_id, name, reference),
+                """INSERT INTO submission_attachments
+                       (submission_type, submission_id, filename, storage_reference, drive_id, drive_view_url)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                (table_name, submission_id, name, reference, drive_id, drive_url),
             )
+
+
+def primary_drive_metadata(cursor, table_name, submission_id):
+    cursor.execute(
+        """SELECT drive_id, drive_view_url FROM submission_attachments
+           WHERE submission_type = %s AND submission_id = %s AND drive_id IS NOT NULL
+           ORDER BY id LIMIT 1""",
+        (table_name, submission_id),
+    )
+    return cursor.fetchone() or {}
 
 
 def submission_rows(cursor, table_name, status):
@@ -365,7 +396,7 @@ def submission_rows(cursor, table_name, status):
         return rows
 
     cursor.execute(
-        f"""SELECT a.id, a.submission_id, a.filename AS name
+        f"""SELECT a.id, a.submission_id, a.filename AS name, a.drive_view_url
             FROM submission_attachments a
             JOIN `{table_name}` s ON s.submission_id = a.submission_id
             WHERE a.submission_type = %s{where.replace(" WHERE ", " AND ", 1)}
@@ -377,10 +408,13 @@ def submission_rows(cursor, table_name, status):
         files_by_submission.setdefault(file.pop("submission_id"), []).append(file)
 
     for row in rows:
-        row["attachments"] = files_by_submission.get(row["submission_id"], [])
+        files = files_by_submission.get(row["submission_id"], [])
+        row["attachments"] = files
         row.pop("drive_id", None)
         reference = row.get("drive_view_url")
-        if reference and reference.startswith(REFERENCE_PREFIX):
+        if reference and any(file["drive_view_url"] == reference for file in files):
+            row["drive_view_url"] = None
+        elif reference and reference.startswith(REFERENCE_PREFIX):
             row["drive_view_url"] = "available"
     return rows
 
@@ -505,7 +539,13 @@ def create_submission(table_name):
             )
             submission_id = cursor.lastrowid
             if uploads:
-                save_attachments(cursor, uploads, table_name, submission_id, quarter, uploaded_refs)
+                save_attachments(cursor, uploads, table_name, submission_id, payload, quarter, uploaded_refs)
+                if table_name in PRIMARY_DRIVE_METADATA_TABLES:
+                    primary = primary_drive_metadata(cursor, table_name, submission_id)
+                    cursor.execute(
+                        f"UPDATE `{table_name}` SET drive_id = %s, drive_view_url = %s WHERE submission_id = %s",
+                        (primary["drive_id"], primary["drive_view_url"], submission_id),
+                    )
             cursor.execute(
                 """INSERT INTO submission_notifications
                        (submission_type, submission_id, status, notified_to)
@@ -533,6 +573,7 @@ def update_submission(table_name, submission_id):
     replaced_refs = []
     if not payload and not uploads:
         abort(400, "Provide at least one field to update.")
+    end_date_only = table_name == "extension_programs" and payload.keys() == {"date_ended"} and not uploads
 
     connection = db()
     uploaded_refs = []
@@ -548,7 +589,7 @@ def update_submission(table_name, submission_id):
                 abort(404)
             if row["user_id"] != g.user["id"]:
                 abort(403)
-            if row["decision_status"] != "Pending":
+            if row["decision_status"] != "Pending" and not end_date_only:
                 abort(409, "Only Pending submissions can be edited.")
             quarter_id = payload.get("quarter_id", row["quarter_id"])
             if quarter_id != row["quarter_id"]:
@@ -558,36 +599,39 @@ def update_submission(table_name, submission_id):
                 )
                 if cursor.fetchone() or (row.get("drive_view_url") or "").startswith(REFERENCE_PREFIX):
                     abort(400, "The reporting quarter cannot change while Drive attachments are linked.")
-            if targets:
+            legacy_ref = row.get("drive_view_url")
+            if targets or (uploads and legacy_ref):
                 cursor.execute(
-                    """SELECT id, storage_reference FROM submission_attachments
+                    """SELECT id, storage_reference, drive_view_url FROM submission_attachments
                        WHERE submission_type = %s AND submission_id = %s""",
                     (table_name, submission_id),
                 )
-                existing = {file["id"]: file["storage_reference"] for file in cursor.fetchall()}
-                if row.get("drive_view_url"):
-                    existing["legacy"] = row["drive_view_url"]
+                files = cursor.fetchall()
+                existing = {file["id"]: file["storage_reference"] for file in files}
+                if legacy_ref and any(legacy_ref in (file["drive_view_url"], file["storage_reference"]) for file in files):
+                    legacy_ref = None
+                if legacy_ref:
+                    existing["legacy"] = legacy_ref
                 if targets - existing.keys():
                     abort(404, "An attachment selected for replacement was not found on this submission.")
                 replaced_refs = [existing[target] for target in targets]
-                if "legacy" in targets:
-                    payload["drive_view_url"] = None
-                    if "drive_id" in row:
-                        payload["drive_id"] = None
             if "quarter_id" in payload or uploads:
                 quarter = validate_quarter(cursor, quarter_id)
             if uploads:
-                save_attachments(cursor, uploads, table_name, submission_id, quarter, uploaded_refs)
+                save_attachments(cursor, uploads, table_name, submission_id, {**row, **payload}, quarter, uploaded_refs)
+                if table_name in PRIMARY_DRIVE_METADATA_TABLES and (not legacy_ref or "legacy" in targets):
+                    payload.update(primary_drive_metadata(cursor, table_name, submission_id))
             if payload:
                 assignments = ", ".join(f"`{column}` = %s" for column in payload)
                 cursor.execute(
                     f"UPDATE `{table_name}` SET {assignments} WHERE submission_id = %s",
                     (*payload.values(), submission_id),
                 )
-            cursor.execute(
-                "DELETE FROM submission_reviews WHERE submission_type = %s AND submission_id = %s",
-                (table_name, submission_id),
-            )
+            if not end_date_only:
+                cursor.execute(
+                    "DELETE FROM submission_reviews WHERE submission_type = %s AND submission_id = %s",
+                    (table_name, submission_id),
+                )
         connection.commit()
     except Exception:
         connection.rollback()

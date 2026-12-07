@@ -374,5 +374,7 @@ CREATE TABLE IF NOT EXISTS submission_attachments (
   submission_id BIGINT UNSIGNED NOT NULL,
   filename VARCHAR(255) NOT NULL,
   storage_reference VARCHAR(500) NOT NULL,
+  drive_id VARCHAR(255) NULL,
+  drive_view_url VARCHAR(500) NULL,
   INDEX idx_submission_attachments (submission_type, submission_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

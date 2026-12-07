@@ -129,6 +129,12 @@ export default function AuthForm({
                 </Link>
               </div>
             </form>
+            {!register && (
+              <nav aria-label="Legal" className="mt-4 flex flex-wrap justify-center gap-x-4 text-sm">
+                <Link href="/privacy-policy" className="inline-flex min-h-10 items-center rounded px-1 text-slate-700 underline underline-offset-4 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Privacy Policy</Link>
+                <Link href="/terms-of-use" className="inline-flex min-h-10 items-center rounded px-1 text-slate-700 underline underline-offset-4 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Terms of Use</Link>
+              </nav>
+            )}
           </div>
         </section>
       </div>

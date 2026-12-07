@@ -1,6 +1,7 @@
 from pathlib import Path
+import re
 
-from flask import Blueprint, abort, g, send_file, send_from_directory
+from flask import Blueprint, abort, g, request, send_file, send_from_directory
 
 from backend.auth import authenticated, campus_scope
 from backend.db import db
@@ -53,22 +54,35 @@ def submission_attachment(table_name, submission_id, attachment_id=None):
     elif g.user["role"] != "Admin" and submission["user_id"] != g.user["id"]:
         abort(403)
 
+    inline = request.args.get("inline") == "1"
     if attachment_id is None:
         stored_path = submission.get("drive_view_url")
     else:
         with db().cursor() as cursor:
             cursor.execute(
-                """SELECT storage_reference FROM submission_attachments
+                """SELECT storage_reference, drive_id, drive_view_url FROM submission_attachments
                    WHERE submission_type = %s AND submission_id = %s AND id = %s""",
                 (table_name, submission_id, attachment_id),
             )
             file = cursor.fetchone()
         stored_path = file["storage_reference"] if file else None
+        if inline and file and file["drive_view_url"]:
+            match = re.fullmatch(
+                r"https://drive\.google\.com/file/d/([A-Za-z0-9_-]+)/(?:view|preview)/?(?:[?#].*)?",
+                file["drive_view_url"],
+            )
+            if not match or match.group(1) != file["drive_id"]:
+                abort(404, "The saved Google Drive view URL does not match this attachment.")
+            stored_path = REFERENCE_PREFIX + match.group(1)
     if not stored_path or "://" in stored_path:
         abort(404)
     if stored_path.startswith(REFERENCE_PREFIX):
         content, filename = download_pdf(stored_path)
-        response = send_file(content, download_name=filename, as_attachment=True, mimetype="application/pdf")
+        if inline:
+            if content.read(5) != b"%PDF-":
+                abort(415, "Only PDFs can be previewed.")
+            content.seek(0)
+        response = send_file(content, download_name=filename, as_attachment=not inline, mimetype="application/pdf")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.cache_control.private = True
         response.cache_control.no_store = True
@@ -77,11 +91,17 @@ def submission_attachment(table_name, submission_id, attachment_id=None):
     absolute_path = (UPLOAD_DIR / path).resolve()
     if not absolute_path.is_relative_to(UPLOAD_DIR) or not absolute_path.is_file():
         abort(404)
+    if inline:
+        with absolute_path.open("rb") as file:
+            if file.read(5) != b"%PDF-":
+                abort(415, "Only PDFs can be previewed.")
     response = send_from_directory(
         UPLOAD_DIR,
         path.as_posix(),
-        as_attachment=True,
-        mimetype="application/octet-stream",
+        as_attachment=not inline,
+        mimetype="application/pdf" if inline else "application/octet-stream",
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.cache_control.private = True
+    response.cache_control.no_store = True
     return response

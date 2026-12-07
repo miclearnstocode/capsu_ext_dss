@@ -4,11 +4,12 @@ import { LoadingSkeleton } from "../components/loading-skeleton";
 
 import { Check, ChevronDown, ClipboardList } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import PageHeading from "../components/page-heading";
 import { api, type User } from "@/lib/flask-api/client";
-import { cellValue, friendlyLabel, SUBMISSION_TABLE_LABELS } from "./table-labels";
-import SubmissionAttachmentLinks, { hasSubmissionAttachments, submissionAttachmentItems, type SubmissionRecord } from "./submission-attachments";
+import { friendlyLabel, SUBMISSION_TABLE_LABELS } from "./table-labels";
+import SubmissionAttachmentLinks, { AttachmentPreviewButton, hasSubmissionAttachments, submissionAttachmentItems, type SubmissionRecord } from "./submission-attachments";
+import SubmissionTextCell from "./submission-text-cell";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-select";
 
 type Field = {
@@ -54,6 +55,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   reportingPeriod?: { quarters: SubmissionQuarter[]; quarter: string };
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const submitMessageId = useId();
   const [definition, setDefinition] = useState<SubmissionTable | null>(null);
   const [rows, setRows] = useState<Submission[]>([]);
   const [standaloneQuarters, setQuarters] = useState<SubmissionQuarter[]>([]);
@@ -65,10 +67,21 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const [attachments, setAttachments] = useState<File[]>([]);
   const [replacements, setReplacements] = useState<Record<string, File>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
-  const needsQuarter = reportingPeriod?.quarter === "" && editingId === null;
+  const [endDateEdit, setEndDateEdit] = useState<{ id: number; value: string } | null>(null);
+  const [endDateError, setEndDateError] = useState("");
+  const needsQuarter = reportingPeriod ? reportingPeriod.quarter === "" && editingId === null : !values.quarter_id;
+  const submitBlocked = quarters.length === 0 && (!reportingPeriod || editingId === null)
+    ? "No reporting quarters are configured. Ask an administrator to add one before submitting."
+    : needsQuarter
+      ? reportingPeriod
+        ? "Close this form and select a reporting quarter on the Submission Forms page to enable Create submission."
+        : "Select a reporting quarter in this form before saving."
+      : "";
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [showRequired, setShowRequired] = useState(false);
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
@@ -101,6 +114,15 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   }, [refresh]);
 
   const fields = useMemo(() => definition ? submissionFields(definition.name, definition.fields) : [], [definition]);
+  const missingFields = fields.filter(({ name, required }) =>
+    required && name !== "quarter_id" && !String(values[name] ?? "").trim()
+  );
+  const incompleteNewSubmission = editingId === null && missingFields.length > 0;
+  const showMissingFields = incompleteNewSubmission || (showRequired && missingFields.length > 0);
+  const submitDescription = [
+    showMissingFields && `${submitMessageId}-required`,
+    (submitBlocked || saveError) && submitMessageId,
+  ].filter(Boolean).join(" ") || undefined;
   const visibleRows = quarterFilter ? rows.filter((row) => String(row.quarter_id) === quarterFilter) : rows;
   const columns = Object.keys(rows[0] ?? {}).filter((column) => !["drive_id", "drive_view_url", "attachments"].includes(column));
   const editingSubmission = rows.find((row) => Number(row.submission_id) === editingId);
@@ -132,6 +154,10 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   }
 
   function beginEdit(row: Submission) {
+    setShowRequired(false);
+    setSaveError("");
+    setEndDateEdit(null);
+    setEndDateError("");
     const next = initialValues(fields);
     for (const field of fields) {
       const value = row[field.name];
@@ -151,6 +177,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   }
 
   function cancelEdit() {
+    setShowRequired(false);
+    setSaveError("");
     setEditingId(null);
     setValues(initialValues(fields));
     setAttachments([]);
@@ -161,11 +189,20 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!definition || needsQuarter) return;
+    if (!definition || saving || submitBlocked) return;
     const form = event.currentTarget;
+    setSaveError("");
+    setNotice("");
+    if (missingFields.length) {
+      setShowRequired(true);
+      const first = form.elements.namedItem(missingFields[0].name);
+      if (first instanceof HTMLElement) first.focus();
+      return;
+    }
+    if (!form.reportValidity()) return;
+
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       const path = `/submissions/${encodeURIComponent(table)}${editingId === null ? "" : `/${editingId}`}`;
       const body = new FormData();
@@ -185,6 +222,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       });
       if (!reportingPeriod) setQuarterFilter((current) => current ? String(values.quarter_id) : current);
       form.reset();
+      setShowRequired(false);
       setValues(initialValues(fields));
       setEditingId(null);
       setAttachments([]);
@@ -193,10 +231,37 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       try {
         await refresh();
       } catch {
-        setError("Submission saved. Refresh the page to update the list.");
+        setSaveError("Submission saved. Refresh the page to update the list.");
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to save submission.");
+      const message = cause instanceof Error ? cause.message : "Unable to save submission.";
+      setSaveError(`Submission was not saved. ${message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateEndDate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!endDateEdit || saving) return;
+    const { id, value } = endDateEdit;
+    const date = value || null;
+    setSaving(true);
+    setEndDateError("");
+    setNotice("");
+    try {
+      await api(`/submissions/${encodeURIComponent(table)}/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date_ended: date }),
+      });
+      setRows((current) => current.map((row) =>
+        Number(row.submission_id) === id ? { ...row, date_ended: date } : row
+      ));
+      setEndDateEdit(null);
+      setNotice("End date updated.");
+    } catch (cause) {
+      setEndDateError(cause instanceof Error ? cause.message : "Unable to update the end date.");
     } finally {
       setSaving(false);
     }
@@ -236,13 +301,11 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       {loading ? <LoadingSkeleton variant="form" rows={6} label="Loading submission form" /> : (
         <>
           {user?.role === "Staff" && definition ? (
-            <form ref={formRef} onSubmit={submit} className="workspace-panel mb-6 space-y-4 p-4 sm:p-6">
+            <form ref={formRef} onSubmit={submit} noValidate className="workspace-panel mb-6 space-y-4 p-4 sm:p-6">
               <h2 className="text-lg font-semibold">{editingId === null ? "New submission" : `Edit submission ${editingId}`}</h2>
-              {reportingPeriod && (
+              {reportingPeriod && !needsQuarter && (
                 <p className="text-sm text-slate-600">
-                  {needsQuarter
-                    ? "Select a reporting quarter on the Submission Forms page to create a submission."
-                    : `Reporting quarter: ${quarterLabel(quarters, Number(editingId === null ? reportingPeriod.quarter : values.quarter_id))}`}
+                  Reporting quarter: {quarterLabel(quarters, Number(editingId === null ? reportingPeriod.quarter : values.quarter_id))}
                 </p>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
@@ -287,42 +350,43 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           <fieldset className="space-y-2">
                             <legend className="text-sm font-medium text-slate-800">Saved attachments</legend>
                             <ol className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50">
-                              {savedAttachments.map(({ key, number, name, href, external }) => (
-                                <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                                  <div className="min-w-0 [overflow-wrap:anywhere]">
-                                    <span className="mr-2 font-semibold tabular-nums text-slate-700">{number}.</span>
-                                    <a href={href} target={external ? "_blank" : undefined}
-                                      rel={external ? "noreferrer" : undefined}
-                                      className="font-medium text-blue-700 underline underline-offset-2">{name}</a>
-                                    {replacements[key] && (
-                                      <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].name}</p>
-                                    )}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    {replacements[key] && (
-                                      <button type="button" className="btn btn-xs btn-ghost" disabled={saving}
-                                        onClick={() => {
-                                          const next = { ...replacements };
-                                          delete next[key];
-                                          stageUploads(attachments, next);
-                                        }}>
-                                        Undo
-                                      </button>
-                                    )}
-                                    <label className="btn btn-xs btn-outline cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700">
-                                      Replace PDF {number}
-                                      <input type="file" className="sr-only" accept=".pdf,application/pdf" disabled={saving}
-                                        aria-label={`Replace PDF ${number}: ${name}`}
-                                        onChange={(event) => {
-                                          const file = event.currentTarget.files?.[0];
-                                          event.currentTarget.value = "";
-                                          if (file) stageUploads(attachments, { ...replacements, [key]: file });
-                                        }}
-                                      />
-                                    </label>
-                                  </div>
-                                </li>
-                              ))}
+                              {savedAttachments.map((item) => {
+                                const { key, number, name } = item;
+                                return (
+                                  <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                                    <div className="min-w-0 [overflow-wrap:anywhere]">
+                                      <span className="mr-2 font-semibold tabular-nums text-slate-700">{number}.</span>
+                                      <AttachmentPreviewButton item={item} />
+                                      {replacements[key] && (
+                                        <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].name}</p>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {replacements[key] && (
+                                        <button type="button" className="btn btn-xs btn-ghost" disabled={saving}
+                                          onClick={() => {
+                                            const next = { ...replacements };
+                                            delete next[key];
+                                            stageUploads(attachments, next);
+                                          }}>
+                                          Undo
+                                        </button>
+                                      )}
+                                      <label className="btn btn-xs btn-outline cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700">
+                                        Replace PDF {number}
+                                        <input type="file" className="sr-only" accept=".pdf,application/pdf" disabled={saving}
+                                          aria-label={`Replace PDF ${number}: ${name}`}
+                                          onChange={(event) => {
+                                            const file = event.currentTarget.files?.[0];
+                                            event.currentTarget.value = "";
+                                            if (file) stageUploads(attachments, { ...replacements, [key]: file });
+                                          }}
+                                        />
+                                      </label>
+                                    </div>
+                                  </li>
+                                );
+                              })}
                             </ol>
                             <p className="text-xs text-slate-500">Saving a replacement sends the previous file to Drive Trash if it was uploaded here.</p>
                           </fieldset>
@@ -331,6 +395,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     );
                   }
                   const label = friendlyLabel(field.name);
+                  const missing = showRequired && missingFields.some(({ name }) => name === field.name);
+                  const fieldErrorId = `${submitMessageId}-${field.name}`;
+                  const fieldErrorProps = {
+                    "aria-invalid": missing || undefined,
+                    "aria-describedby": missing ? fieldErrorId : undefined,
+                  };
                   if (field.name === "authors") {
                     const authors = String(value).split(/\r?\n/);
                     return (
@@ -343,6 +413,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                             <input
                               type="text"
                               aria-label={`Author ${index + 1}`}
+                              name={index === 0 ? field.name : undefined}
+                              {...(index === 0 ? fieldErrorProps : {})}
                               value={author}
                               required={field.required && index === 0 && !authors.slice(1).some((name) => name.trim())}
                               onChange={(event) => {
@@ -350,7 +422,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                                 next[index] = event.target.value;
                                 setField(field.name, next.join("\n"));
                               }}
-                              className="input input-bordered min-w-0 flex-1"
+                              className="input input-bordered min-w-0 flex-1 aria-invalid:ring-1 aria-invalid:ring-red-600"
                             />
                             {authors.length > 1 && (
                               <button
@@ -364,6 +436,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                             )}
                           </div>
                         ))}
+                        {missing && <p id={fieldErrorId} className="text-sm text-red-700">Enter at least one author.</p>}
                         <button
                           type="button"
                           className="btn btn-sm btn-outline"
@@ -395,15 +468,19 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     <label key={field.name} className={field.kind === "textarea" ? "sm:col-span-2" : ""}>
                       <span className="mb-1.5 block text-sm font-medium text-slate-800">
                         {label}{field.required ? <span aria-hidden="true"> *</span> : null}
+                        {table === "extension_programs" && field.name === "date_ended" && (
+                          <span className="ml-1 font-normal text-slate-600">(optional)</span>
+                        )}
                       </span>
                       {field.kind === "textarea" ? (
                         <textarea
                           name={field.name}
+                          {...fieldErrorProps}
                           value={String(value)}
                           required={field.required}
                           maxLength={field.max_length}
                           onChange={(event) => setField(field.name, event.target.value)}
-                          className="textarea textarea-bordered min-h-24 w-full"
+                          className="textarea textarea-bordered min-h-24 w-full aria-invalid:ring-1 aria-invalid:ring-red-600"
                         />
                       ) : field.name === "quarter_id" ? (
                         <QuarterSelect
@@ -416,12 +493,13 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                         <div className="relative">
                           <select
                             name={field.name}
+                            {...fieldErrorProps}
                             value={String(value)}
                             required={field.required}
                             onChange={(event) => setField(field.name, event.target.value)}
                             className={field.name === "status"
-                              ? "select select-bordered w-full appearance-none bg-none pr-10"
-                              : "select select-bordered w-full"}
+                              ? "select select-bordered w-full appearance-none bg-none pr-10 aria-invalid:ring-1 aria-invalid:ring-red-600"
+                              : "select select-bordered w-full aria-invalid:ring-1 aria-invalid:ring-red-600"}
                           >
                             <option value="">{field.name === "status" ? "Select status" : "Select…"}</option>
                             {field.name === "status" && unchangedLegacyStatus && (
@@ -436,21 +514,38 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       ) : (
                         <input
                           name={field.name}
+                          {...fieldErrorProps}
                           type={field.kind === "integer" || field.kind === "decimal" ? "number" : field.kind}
                           step={field.kind === "integer" ? "1" : field.kind === "decimal" ? "any" : undefined}
                           value={String(value)}
                           required={field.required}
                           maxLength={field.max_length}
                           onChange={(event) => setField(field.name, event.target.value)}
-                          className="input input-bordered w-full"
+                          className="input input-bordered w-full aria-invalid:ring-1 aria-invalid:ring-red-600"
                         />
                       )}
+                      {missing && <p id={fieldErrorId} className="mt-1 text-sm text-red-700">{label} is required.</p>}
                     </label>
                   );
                 })}
               </div>
+              {showMissingFields && (
+                <div id={`${submitMessageId}-required`} role={showRequired ? "alert" : "status"}
+                  className={showRequired ? "workspace-error" : "rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700"}>
+                  <p className="font-semibold">Complete the required fields before saving.</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {missingFields.map(({ name }) => <li key={name}>{friendlyLabel(name)}</li>)}
+                  </ul>
+                </div>
+              )}
+              {(submitBlocked || saveError) && (
+                <p id={submitMessageId} role={saveError ? "alert" : "status"} className="workspace-error text-sm">
+                  {submitBlocked || saveError}
+                </p>
+              )}
               <div className="flex flex-wrap gap-3">
-                <button type="submit" className="btn btn-primary" disabled={saving || needsQuarter || (!reportingPeriod && quarters.length === 0)}>
+                <button type="submit" className="btn btn-primary" disabled={saving || Boolean(submitBlocked) || incompleteNewSubmission}
+                  aria-describedby={submitDescription}>
                   {saving ? "Saving…" : editingId === null ? "Create submission" : "Save changes"}
                 </button>
                 {editingId !== null ? (
@@ -459,7 +554,6 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   </button>
                 ) : null}
               </div>
-              {quarters.length === 0 && <p className="text-sm text-slate-600">No reporting quarters are configured.</p>}
             </form>
           ) : null}
 
@@ -502,7 +596,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           {columns.map((column) => (
                               <td key={column}>
                                 <div className={column === "authors" ? "max-w-xs whitespace-pre-line [overflow-wrap:anywhere]" : "max-w-xs [overflow-wrap:anywhere]"}>
-                                  {column === "quarter_id" ? quarterLabel(quarters, row[column]) : cellValue(row[column])}
+                                  {column === "quarter_id" ? quarterLabel(quarters, row[column]) : <SubmissionTextCell field={column} value={row[column]} />}
                                 </div>
                               </td>
                             ))}
@@ -520,6 +614,27 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                                   <button type="button" className="btn btn-xs btn-outline" onClick={() => beginEdit(row)}>Edit</button>
                                   <button type="button" className="btn btn-xs btn-error btn-outline" onClick={() => remove(submissionId)}>Delete</button>
                                 </div>
+                              ) : table === "extension_programs" ? (
+                                endDateEdit?.id === submissionId ? (
+                                  <form onSubmit={updateEndDate} className="grid min-w-44 gap-2">
+                                    <label className="grid gap-1 text-xs font-medium">
+                                      Date ended (optional)
+                                      <input type="date" value={endDateEdit.value} disabled={saving}
+                                        onChange={(event) => setEndDateEdit({ id: submissionId, value: event.target.value })}
+                                        className="input input-bordered w-full" />
+                                    </label>
+                                    {endDateError && <p role="alert" className="text-xs text-red-700">{endDateError}</p>}
+                                    <div className="flex gap-2">
+                                      <button type="submit" className="btn btn-xs btn-primary" disabled={saving}>{saving ? "Saving…" : "Save date"}</button>
+                                      <button type="button" className="btn btn-xs btn-ghost" disabled={saving} onClick={() => setEndDateEdit(null)}>Cancel</button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <button type="button" className="btn btn-xs btn-outline whitespace-nowrap" disabled={saving} onClick={() => {
+                                    setEndDateError("");
+                                    setEndDateEdit({ id: submissionId, value: String(row.date_ended ?? "") });
+                                  }}>Update end date</button>
+                                )
                               ) : <span className="whitespace-nowrap text-xs text-slate-500">Locked after review</span>}
                             </td>
                           ) : null}
