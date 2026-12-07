@@ -340,3 +340,16 @@ CREATE TABLE IF NOT EXISTS registration_campus_requests (
   FOREIGN KEY (user_id) REFERENCES tbl_users(id) ON DELETE CASCADE,
   FOREIGN KEY (campus_id) REFERENCES campus(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS verification_email_outbox (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  notification_id INT NOT NULL UNIQUE,
+  recipient VARCHAR(254) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  next_attempt_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at DATETIME NULL,
+  INDEX (sent_at, next_attempt_at),
+  FOREIGN KEY (notification_id) REFERENCES tbl_notifications(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

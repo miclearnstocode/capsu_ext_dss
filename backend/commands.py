@@ -1,8 +1,12 @@
 from pathlib import Path
+from time import sleep
 
 import click
 
-from backend.db import db
+from flask import current_app
+from pymysql import MySQLError
+
+from backend.db import close_db, db
 from backend.storage import UPLOAD_DIR
 
 
@@ -51,3 +55,25 @@ def purge_login_limits():
         removed = cursor.execute("DELETE FROM login_attempt_limits WHERE expires_at <= UTC_TIMESTAMP(6)")
     connection.commit()
     click.echo(f"Deleted {removed} expired login attempt counters.")
+
+
+@click.command("deliver-verification-emails")
+@click.option("--watch", is_flag=True, help="Keep checking for queued and retried emails.")
+def deliver_verification_emails(watch):
+    """Send queued training verification emails."""
+    from backend.verification_mail import deliver_one, email_configured
+
+    if not email_configured():
+        raise click.ClickException("Set SMTP_HOST and SMTP_FROM before sending emails.")
+    while True:
+        try:
+            if deliver_one():
+                continue
+        except MySQLError:
+            if not watch:
+                raise
+            current_app.logger.exception("Verification email worker could not access the database")
+        if not watch:
+            break
+        close_db(None)
+        sleep(15)

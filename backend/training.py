@@ -15,6 +15,33 @@ RATING_KEYS = tuple(f"{score}_{metric}" for metric in RATING_TABLES for score in
 ACTIVITY_FIELDS = {*TRAINING_COLUMNS, *RATING_KEYS, "quarter_id"}
 
 
+def duration_weight(days):
+    if not days or days < 1:
+        return None
+    if days == 1:
+        return Decimal("1.00")
+    if days == 2:
+        return Decimal("1.25")
+    return Decimal("1.50") if days <= 4 else Decimal("2.00")
+
+
+def apply_submission_calculations(values):
+    start, end = values["date_from"], values["date_to"]
+    trainees = values["num_persons_trained"]
+    if not start or not end or trainees is None or trainees < 1:
+        raise ValueError("Enter both training dates and at least one trainee.")
+    days = (end - start).days + 1
+    weighted = trainees * duration_weight(days)
+    if weighted > Decimal("99999999.99"):
+        raise ValueError("Weighted trainee count is too large.")
+    surveyed = values["num_trainees_surveyed"] or 0
+    if surveyed > trainees:
+        raise ValueError("Surveyed trainees cannot exceed the number trained.")
+    if any((values[field] or 0) > surveyed for field in ("num_clients_rate", "num_clients_timeliness")):
+        raise ValueError("Rating responses cannot exceed the number of trainees surveyed.")
+    values.update(duration=days, weight_persons_trained=weighted)
+
+
 def positive_integer(value, field, maximum=2**63 - 1):
     if type(value) not in (str, int) or not str(value).isascii() or not str(value).isdigit():
         raise ValueError(f"{field} must be a non-negative whole number.")

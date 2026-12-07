@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+
+const usePaintEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export default function TrendChart({
   values,
@@ -13,7 +15,7 @@ export default function TrendChart({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => {
+  usePaintEffect(() => {
     const element = canvas.current;
     if (!element) return;
 

@@ -1,7 +1,10 @@
-from flask import Blueprint, abort, send_from_directory
+from pathlib import Path
+
+from flask import Blueprint, abort, g, send_file, send_from_directory
 
 from backend.auth import authenticated, campus_scope
 from backend.db import db
+from backend.drive import REFERENCE_PREFIX, download_pdf
 from backend.storage import UPLOAD_DIR
 
 
@@ -23,5 +26,49 @@ def attachment(path):
         if not cursor.fetchone():
             abort(404)
     response = send_from_directory(UPLOAD_DIR, path, as_attachment=True, mimetype="application/octet-stream")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@blueprint.get("/submission-attachments/<table_name>/<int:submission_id>")
+@authenticated
+def submission_attachment(table_name, submission_id):
+    from backend.routes.submissions import TABLE_FIELDS
+
+    if table_name not in TABLE_FIELDS or not any(
+        field["kind"] == "file" for field in TABLE_FIELDS[table_name]
+    ):
+        abort(404)
+    with db().cursor() as cursor:
+        cursor.execute(
+            f"SELECT user_id, drive_view_url FROM `{table_name}` WHERE submission_id = %s",
+            (submission_id,),
+        )
+        submission = cursor.fetchone()
+    if not submission:
+        abort(404)
+    if g.user["role"] != "Admin" and submission["user_id"] != g.user["id"]:
+        abort(403)
+
+    stored_path = submission["drive_view_url"]
+    if not stored_path or "://" in stored_path:
+        abort(404)
+    if stored_path.startswith(REFERENCE_PREFIX):
+        content, filename = download_pdf(stored_path)
+        response = send_file(content, download_name=filename, as_attachment=True, mimetype="application/pdf")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
+    path = Path(stored_path)
+    absolute_path = (UPLOAD_DIR / path).resolve()
+    if not absolute_path.is_relative_to(UPLOAD_DIR) or not absolute_path.is_file():
+        abort(404)
+    response = send_from_directory(
+        UPLOAD_DIR,
+        path.as_posix(),
+        as_attachment=True,
+        mimetype="application/octet-stream",
+    )
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response

@@ -2,6 +2,7 @@ from flask import Blueprint, abort, g, jsonify, request
 
 from backend.auth import authenticated
 from backend.db import db
+from backend.routes.lookups import campus_column
 
 
 blueprint = Blueprint("profile", __name__)
@@ -30,9 +31,10 @@ def profile():
                     (*(data[field] for field in fields), g.user["id"]),
                 )
                 db().commit()
+        campus = campus_column(cursor)
         cursor.execute(
-            """SELECT u.id, u.username, u.first_name, u.middle_name, u.last_name,
-                      u.avatar_url, u.campus_id, c.campus, u.role, u.position
+            f"""SELECT u.id, u.username, u.first_name, u.middle_name, u.last_name,
+                      u.avatar_url, u.campus_id, c.{campus} AS campus, u.role, u.position
                FROM tbl_users u LEFT JOIN campus c ON c.id = u.campus_id
                WHERE u.id = %s""", (g.user["id"],),
         )

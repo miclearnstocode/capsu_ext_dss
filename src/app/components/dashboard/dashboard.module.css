@@ -43,6 +43,7 @@
   border-radius: 21px;
   background: linear-gradient(132deg, #fff 25%, #fafbfe 100%);
   box-shadow: 0 3px 8px #3246850d, inset 0 1px #fff;
+  transition: transform 180ms ease, box-shadow 180ms ease;
 }
 .metricIcon {
   display: grid;
@@ -69,6 +70,14 @@
   border-radius: 21px;
   background: linear-gradient(145deg, #fff, #fafbfe);
   box-shadow: 0 4px 9px #28469c0c;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+@media (hover: hover) {
+  .metric:hover,
+  .chartCard:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 24px #28469c1a;
+  }
 }
 .chartHeader { display: flex; min-height: 39px; align-items: center; justify-content: space-between; gap: 12px; }
 .chartHeader h2 { display: flex; align-items: center; gap: 11px; margin: 0; font-size: clamp(15px, 1.25vw, 21px); font-weight: 730; letter-spacing: -0.035em; line-height: 1.2; }
@@ -84,10 +93,22 @@
   font-size: 12px;
   font-weight: 560;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 .periods button:hover { background: #eaf0ff; }
 .periods button[aria-pressed="true"] { border-color: var(--blue); background: var(--blue); color: #fff; }
-.lineChart { display: grid; grid-template-columns: 34px minmax(0, 1fr); margin-top: 20px; padding: 2px 9px 27px 0; }
+.periods button:active { transform: scale(0.97); }
+.lineChart {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  margin-top: 20px;
+  padding: 2px 9px 27px 0;
+  animation: chart-enter 140ms ease-out;
+}
+@keyframes chart-enter {
+  from { opacity: 0.75; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .yAxis { display: flex; height: 146px; flex-direction: column; align-items: flex-end; justify-content: space-between; padding-right: 7px; color: #354369; font-size: 11px; }
 .yAxis span { line-height: 0; }
 .plot { position: relative; height: 146px; margin: 0 9px; }
@@ -148,6 +169,15 @@
   .spark { width: 40%; }
   .charts { margin-top: 18px; }
   .chartCard { border-radius: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .periods button,
+  .lineChart,
+  .metric,
+  .chartCard { animation: none; transition: none; }
+  .metric:hover,
+  .chartCard:hover { transform: none; }
 }
 
 .adminActions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }

@@ -1,253 +1,147 @@
-'use client';
+"use client";
 
+import { useEffect, useState } from "react";
 import PageHeading from "../components/page-heading";
-import { useEffect, useState } from 'react';
-import { api, attachmentUrl, type Campus, type Profile } from "@/lib/flask-api/client";
+import { api, submissionAttachmentUrl } from "@/lib/flask-api/client";
+import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "../submissions/quarter-select";
+import { cellValue, friendlyLabel, isExternalAttachment, SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
 
-
-type TrainingActivity = {
-    id: number;
-    created_at: string;
-    quarter_id: number;
-    campus_id: number;
-    training: string;
-    venue: string;
-    date_from: string;
-    date_to: string;
-    duration: number;
-    num_persons_trained: number;
-    weight_persons_trained: number;
-    num_trainees_surveyed: number;
-    num_clients_rate: number;
-    num_clients_timeliness: number;
-    remarks: string | null;
-    support_file_path: string | null;
-    submitted_by: string;
-    "5_rate": number;
-    "4_rate": number;
-    "3_rate": number;
-    "2_rate": number;
-    "1_rate": number;
-    "5_timeliness": number;
-    "4_timeliness": number;
-    "3_timeliness": number;
-    "2_timeliness": number;
-    "1_timeliness": number;
-    form_id: number;
+type Submission = Record<string, string | number | boolean | null> & {
+  submission_type: string;
+  submission_id: number;
+  drive_view_url?: string | null;
 };
 
-const FORM_OPTIONS = [
-    { label: 'A1 A2 A3', value: 'A1 A2 A3' },
-    { label: 'A2', value: 'A2' },
-    { label: 'A3', value: 'A3' },
-];
+const HIDDEN_COLUMNS = new Set(["submission_type", "drive_id", "drive_view_url"]);
 
-export default function Page() {
-    const [profile, setProfile] = useState<Profile | null>(null);
-    const [selectedForm, setSelectedForm] = useState("A1 A2 A3");
-    const [activities, setActivities] = useState<TrainingActivity[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
-    const [campuses, setCampuses] = useState<Campus[]>([]);
-    const [selectedCampusId, setSelectedCampusId] = useState<number | null>(null);
-    const role = profile?.role;
-    const campusId = role === "Admin" ? selectedCampusId : profile?.campus_id;
+export default function ViewRecordsPage() {
+  const [rows, setRows] = useState<Submission[]>([]);
+  const [form, setForm] = useState("");
+  const [quarters, setQuarters] = useState<SubmissionQuarter[]>([]);
+  const [quarterFilter, setQuarterFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-    useEffect(() => {
-        let active = true;
-        async function loadProfile() {
-            try {
-                const current = await api<Profile>("/profile");
-                if (!active) return;
-                setProfile(current);
-                if (current.role === "Admin") {
-                    const options = await api<Campus[]>("/campuses");
-                    if (!active) return;
-                    setCampuses(options);
-                    setSelectedCampusId(options[0]?.id ?? null);
-                }
-            } catch (error) {
-                if (active) setError(error instanceof Error ? error.message : "Unable to load campuses.");
-            }
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    Promise.all([
+      api<Submission[]>("/submissions", options),
+      api<SubmissionQuarter[]>("/submission-quarters", options),
+    ])
+      .then(([records, quarterOptions]) => {
+        if (controller.signal.aborted) return;
+        setRows(records);
+        setQuarters(quarterOptions);
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : "Unable to load submission records.");
         }
-        loadProfile();
-        return () => { active = false; };
-    }, []);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
 
-    useEffect(() => {
-        setActivities([]);
-        setLoading(false);
-        if (!campusId || selectedForm !== "A1 A2 A3") return;
-        let active = true;
-        setLoading(true);
-        setError("");
-        api<TrainingActivity[]>(`/records?campus=${campusId}`)
-            .then((records) => { if (active) setActivities(records); })
-            .catch((error) => { if (active) setError(error.message); })
-            .finally(() => { if (active) setLoading(false); });
-        return () => { active = false; };
-    }, [campusId, selectedForm]);
+  const forms = new Map<string, string>(SUBMISSION_TABLE_LABELS.map(({ name, label }) => [name, label]));
+  const groups = new Map<string, Submission[]>();
+  for (const row of rows) {
+    const name = row.submission_type;
+    if (!forms.has(name)) forms.set(name, friendlyLabel(name));
+    if (form && name !== form) continue;
+    if (quarterFilter && String(row.quarter_id) !== quarterFilter) continue;
+    const group = groups.get(name);
+    if (group) group.push(row);
+    else groups.set(name, [row]);
+  }
 
-    return (
-        <div>
-            <PageHeading title="View Records" description="Browse approved extension records by form and campus." />
-            {error && <p role="alert" className="workspace-error mb-4">{error}</p>}
-            <div className="workspace-panel mb-4 flex flex-wrap items-end gap-4 p-4">
-            <div className="min-w-44 max-w-full flex-1 sm:flex-none">
-                <label htmlFor="form-select" className="mb-2 block text-sm font-semibold">Form</label>
-                <select
-                    id="form-select"
-                    value={selectedForm}
-                    onChange={e => setSelectedForm(e.target.value)}
-                    className="select select-bordered"
-                >
-                    {FORM_OPTIONS.map(opt => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                </select>
-            </div>
+  return (
+    <div>
+      <PageHeading title="View Records" description="Browse submitted records and their review status by form." />
+      <div className="workspace-panel mb-4 flex flex-wrap gap-4 p-4">
+        <label className="grid min-w-44 gap-1 text-sm font-semibold">
+          Form
+          <select
+            className="select select-bordered w-full"
+            value={form}
+            onChange={(event) => setForm(event.target.value)}
+          >
+            <option value="">All forms</option>
+            {Array.from(forms, ([name, label]) => <option key={name} value={name}>{label}</option>)}
+          </select>
+        </label>
+        <label className="grid min-w-44 gap-1 text-sm font-semibold">
+          Quarter
+          <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} />
+        </label>
+      </div>
 
-            {role === 'Admin' && (
-                <div className="min-w-44 max-w-full flex-1 sm:flex-none">
-                    <label htmlFor="campus-select" className="mb-2 block text-sm font-semibold">Campus</label>
-                    <select
-                        id="campus-select"
-                        value={selectedCampusId ?? ''}
-                        onChange={e => setSelectedCampusId(Number(e.target.value))}
-                        className="select select-bordered"
-                    >
-                        {campuses.map(campus => (
-                            <option key={campus.id} value={campus.id}>{campus.campus}</option>
-                        ))}
-                    </select>
+      {error ? <p role="alert" className="workspace-error">{error}</p> : loading ? (
+        <p role="status" className="workspace-panel workspace-status">Loading records…</p>
+      ) : groups.size === 0 ? (
+        <p className="workspace-panel workspace-status">
+          {form || quarterFilter ? "No records match these filters." : "No records have been submitted yet."}
+        </p>
+      ) : (
+        <div className="grid min-w-0 gap-4">
+          {Array.from(groups, ([name, records]) => {
+            const headingId = `records-${name}`;
+            const columns = Object.keys(records[0]).filter((key) => !HIDDEN_COLUMNS.has(key));
+            const hasAttachments = records.some((row) => row.drive_view_url);
+            return (
+              <section key={name} className="workspace-panel min-w-0 overflow-hidden">
+                <header className="flex flex-wrap items-center justify-between gap-2 p-4">
+                  <h2 id={headingId} className="text-lg font-semibold tracking-tight">{forms.get(name)}</h2>
+                  <span className="workspace-chip">{records.length} {records.length === 1 ? "record" : "records"}</span>
+                </header>
+                <div className="workspace-table-frame" tabIndex={0} role="region" aria-labelledby={headingId}>
+                  <table className="workspace-table">
+                    <thead>
+                      <tr>
+                        {columns.map((column) => <th key={column} scope="col">{friendlyLabel(column)}</th>)}
+                        {hasAttachments && <th scope="col">{friendlyLabel("drive_view_url")}</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {records.map((row) => {
+                        const attachment = row.drive_view_url;
+                        const external = attachment ? isExternalAttachment(attachment) : false;
+                        return (
+                          <tr key={row.submission_id}>
+                            {columns.map((column) => (
+                              <td key={column}>
+                                <div className="max-w-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                  {column === "quarter_id" ? quarterLabel(quarters, row[column]) : cellValue(row[column])}
+                                </div>
+                              </td>
+                            ))}
+                            {hasAttachments && (
+                              <td>
+                                {attachment ? (
+                                  <a
+                                    href={external ? attachment : submissionAttachmentUrl(name, row.submission_id)}
+                                    target={external ? "_blank" : undefined}
+                                    rel={external ? "noreferrer" : undefined}
+                                    className="whitespace-nowrap font-semibold text-blue-700 underline underline-offset-2"
+                                  >
+                                    Open attachment
+                                  </a>
+                                ) : "—"}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-            )}
-            </div>
-
-            {(role === 'Staff' || role === 'Admin') && (
-                <section className="workspace-panel">
-                    <h2 className="p-4 text-lg font-semibold tracking-tight">
-                        {role === 'Staff' ? 'My Campus Accepted Training Activities' : 'Accepted Training Activities for Selected Campus'}
-                    </h2>
-                    {loading ? (
-                        <p className="workspace-status">Loading records…</p>
-                    ) : (
-                        <div className="workspace-table-frame" tabIndex={0} role="region" aria-label="Approved training records">
-                        <table className="workspace-table">
-                            <thead>
-                                <tr>
-                                    <th>Form ID</th>
-                                    <th>Created At</th>
-                                    <th>Training</th>
-                                    <th>Venue</th>
-                                    <th>Date From</th>
-                                    <th>Date To</th>
-                                    <th>Duration</th>
-                                    <th># Persons Trained</th>
-                                    <th>Weight Persons Trained</th>
-                                    <th># Trainees Surveyed</th>
-                                    <th># Clients Rate</th>
-                                    <th># Clients Timeliness</th>
-                                    <th>Remarks</th>
-                                    <th>Submitted By</th>
-                                    <th>5 Rate</th>
-                                    <th>4 Rate</th>
-                                    <th>3 Rate</th>
-                                    <th>2 Rate</th>
-                                    <th>1 Rate</th>
-                                    <th>5 Timeliness</th>
-                                    <th>4 Timeliness</th>
-                                    <th>3 Timeliness</th>
-                                    <th>2 Timeliness</th>
-                                    <th>1 Timeliness</th>
-                                    <th>Supporting Document</th>
-                                    {/* Add more columns as needed */}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {activities.length === 0 ? (
-                                    <tr>
-                                        <td className="text-center" colSpan={25}>No records found.</td>
-                                    </tr>
-                                ) : (
-                                    activities.map(activity => (
-                                        <tr key={activity.id}>
-                                            <td>{activity.form_id}</td>
-                                            <td>
-                                                {new Date(activity.created_at).toLocaleString('en-US', {
-                                                    hour: 'numeric',
-                                                    minute: '2-digit',
-                                                    hour12: true,
-                                                    month: 'long',
-                                                    day: 'numeric',
-                                                    year: 'numeric'
-                                                })}
-                                            </td>
-                                            <td>{activity.training}</td>
-                                            <td>{activity.venue}</td>
-                                            <td>
-                                                {activity.date_from
-                                                    ? new Date(activity.date_from).toLocaleDateString('en-US', {
-                                                        month: 'long',
-                                                        day: 'numeric',
-                                                        year: 'numeric'
-                                                    })
-                                                    : ''}
-                                            </td>
-                                            <td>
-                                                {activity.date_to
-                                                    ? new Date(activity.date_to).toLocaleDateString('en-US', {
-                                                        month: 'long',
-                                                        day: 'numeric',
-                                                        year: 'numeric'
-                                                    })
-                                                    : ''}
-                                            </td>
-                                            <td>{activity.duration}</td>
-                                            <td>{activity.num_persons_trained}</td>
-                                            <td>{activity.weight_persons_trained}</td>
-                                            <td>{activity.num_trainees_surveyed}</td>
-                                            <td>{activity.num_clients_rate}</td>
-                                            <td>{activity.num_clients_timeliness}</td>
-                                            <td>{activity.remarks}</td>
-                                            <td>{activity.submitted_by}</td>
-                                            <td>{activity["5_rate"]}</td>
-                                            <td>{activity["4_rate"]}</td>
-                                            <td>{activity["3_rate"]}</td>
-                                            <td>{activity["2_rate"]}</td>
-                                            <td>{activity["1_rate"]}</td>
-                                            <td>{activity["5_timeliness"]}</td>
-                                            <td>{activity["4_timeliness"]}</td>
-                                            <td>{activity["3_timeliness"]}</td>
-                                            <td>{activity["2_timeliness"]}</td>
-                                            <td>{activity["1_timeliness"]}</td>
-                                            <td>
-                                                {activity.support_file_path ? (
-                                                  <>
-                                                    <a
-                                                    href={attachmentUrl(activity.support_file_path)}
-                                                    download
-                                                    target="_blank"
-                                                    className="btn btn-sm btn-outline text-xs"
-
-                                                    >
-                                                    View Document
-                                                     </a>
-                                                </>
-                                                ) : (
-                                                    <span className="text-gray-400">No file</span>
-                                                )}
-                                            </td>
-                                            {/* Add more columns as needed */}
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                        </div>
-                    )}
-                </section>
-            )}
+              </section>
+            );
+          })}
         </div>
-    );
+      )}
+    </div>
+  );
 }

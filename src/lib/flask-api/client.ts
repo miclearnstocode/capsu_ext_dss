@@ -1,5 +1,5 @@
 export type User = {
-  id: string;
+  id: number;
   email: string;
   role: "Admin" | "Staff";
   campus_id: number | null;
@@ -58,12 +58,16 @@ export function attachmentUrl(path: string) {
   return "/api/backend/attachments/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
+export function submissionAttachmentUrl(table: string, submissionId: number) {
+  return `/api/backend/submission-attachments/${encodeURIComponent(table)}/${submissionId}`;
+}
+
 export function notificationMessage(item: Notification) {
   if (item.status === "Approved") {
-    return `Your submission for ${item.form} Form has been approved.`;
+    return `Your submission for ${item.form} Form has been approved.${item.reason ? ` Review note: ${item.reason}` : ""}`;
   }
   if (item.status === "Rejected") {
-    return `Your submission for ${item.form} Form was rejected${item.reason ? ` because ${item.reason}` : ""}.`;
+    return `Your submission for ${item.form} Form was rejected.${item.reason ? ` Reason: ${item.reason}` : ""}`;
   }
-  return `${item.form} Form from ${item.campus} is pending for verification.`;
+  return `A new ${item.form} submission is pending for review.`;
 }

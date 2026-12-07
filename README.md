@@ -31,7 +31,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local app](http://localhost:3000). New accounts are Staff and need a campus assignment before they can submit. In MySQL, add your actual campuses and reporting quarters and assign campus and role values to registered accounts.
+Open [the local app](http://localhost:3004). New accounts are Staff and need a campus assignment before they can submit. In MySQL, add your actual campuses and reporting quarters and assign campus and role values to registered accounts.
 
 ```sql
 USE extension_dss;
@@ -73,6 +73,31 @@ WHERE u.email = 'staff@example.edu' AND u.campus_id IS NULL;
 The schema includes the supplied CAPSU reporting tables. The training workflow writes to `a1_tbl_trainings`, `a3_tbl_program_rate`, and `a3a_tbl_program_rate_timeliness`. The `form_training` table links training records to app submissions. The app's verification and approved-records screens show records with that link.
 
 Running `init-db` on a database with the supplied reporting schema adds the app workflow tables. For databases initialized with the earlier JSON-based app schema, initialize a separate database. The command leaves the earlier database untouched.
+
+## Verification notifications and quarterly reports
+
+Staff with an assigned campus can submit training records and a supporting document. The submission form opens in a dialog and remains open until you choose Close. The selected reporting quarter is the reporting period. Flask calculates inclusive training days and applies duration weights of 1.00 for one day, 1.25 for two days, 1.50 for three or four days, and 2.00 for five or more days. Survey rating totals must match their response counts.
+
+Run `init-db` after upgrading to add the verification email outbox. Staff can only access reports for their assigned campus. Admins can run campus or university-wide reports. Reports support printing and CSV export.
+
+When an Admin approves or rejects a pending submission, the app records the decision, an in-app notification for the submitting institution, and an email in the outbox. Configure SMTP in the Flask environment to deliver email immediately:
+
+```powershell
+$env:SMTP_HOST = 'smtp.example.edu'
+$env:SMTP_PORT = '587'
+$env:SMTP_SECURITY = 'starttls'
+$env:SMTP_FROM = 'extension@example.edu'
+$env:SMTP_USERNAME = 'extension@example.edu'
+$env:SMTP_PASSWORD = 'replace-with-the-mail-account-password'
+```
+
+The supported `SMTP_SECURITY` values are `starttls` (default), `ssl`, and `plain`. Keep credentials in the deployment's secret store. The app attempts delivery when a decision is saved and retains failed messages in the outbox. Run the retry worker continuously with the same Flask and database environment:
+
+```powershell
+backend/.venv/Scripts/python.exe -m flask --app backend.app deliver-verification-emails --watch
+```
+
+The Training Reports page provides quarterly general and evaluation reports from approved training records, including duration weights and response-weighted survey summaries. Its Monitoring report reads campus-quarter indicators from the `monitoring` table; populate that table for each campus and quarter to include those indicators. The university-wide report sums count indicators and reports the average of available funds-utilization rates.
 
 ## Import Supabase records
 
@@ -119,3 +144,15 @@ location ~ ^/(login|register)/?$ {
     proxy_pass http://127.0.0.1:3004;
 }
 ```
+
+## Extension data submissions
+
+The submission forms and review list use the tables in the supplied `extension_dss.sql` dump that contain `submission_id`, `user_id`, and `decision_status`. Apply any missing migrations in `backend/migrations` in order. Run `003_submission_quarters.sql` once before using the quarter dropdowns. It adds a reference to `quarter.id` on each submission table. New submissions must choose a quarter. Existing submissions without an assigned quarter remain visible under All quarters.
+
+Staff entries receive their `user_id` from the active session, and the database assigns `submission_id` and the initial `Pending` decision. The generated `trainings.persons_trained_weighted` value is intentionally not editable. Notifications are recorded for Admins when a submission is created and for Staff when its overall decision status changes.
+
+### Google Drive attachments
+
+Install the updated backend requirements and enable the Google Drive API in the backend's Google Cloud project. Use a dedicated service account with Content manager access to the destination shared drive so the backend can upload, download, and trash its attachments. Set `GOOGLE_DRIVE_FOLDER_ID` to the destination folder's ID and configure Application Default Credentials for that service account. If using a service account key, set `GOOGLE_APPLICATION_CREDENTIALS` to its JSON file path outside the repository. Restart Flask with those settings.
+
+The PDF picker is available on the submission forms that support attachments. The application serves Drive uploads through the existing authenticated attachment endpoint. Previously saved local attachments still use `UPLOAD_DIR`.

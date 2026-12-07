@@ -7,7 +7,7 @@ from werkzeug.utils import secure_filename
 from backend.auth import authenticated, campus_scope
 from backend.db import db
 from backend.storage import UPLOAD_DIR
-from backend.training import RATING_COLUMNS, insert_training, positive_integer, training_values
+from backend.training import RATING_COLUMNS, apply_submission_calculations, insert_training, positive_integer, training_values
 
 
 blueprint = Blueprint("training", __name__)
@@ -55,11 +55,16 @@ def records():
 @blueprint.post("/forms/training")
 @authenticated
 def submit_training():
-    if g.user["campus_id"] is None:
+    if g.user["role"] != "Staff" or g.user["campus_id"] is None:
         abort(403, "A campus must be assigned before you can submit a form.")
     try:
         details = json.loads(request.form.get("details", ""))
+        # Duration and weighted counts are computed from the source fields.
+        for derived in ("duration", "weight_persons_trained"):
+            if isinstance(details, dict):
+                details.pop(derived, None)
         values, ratings = training_values(details)
+        apply_submission_calculations(values)
         quarter_id = positive_integer(details.get("quarter_id"), "Reporting quarter", 2**64 - 1)
     except (TypeError, ValueError) as error:
         abort(400, str(error))
@@ -68,6 +73,8 @@ def submit_training():
         if total != (values[f"num_clients_{metric}"] or 0):
             abort(400, f"The {metric} ratings must add up to the number of clients.")
     attachment = request.files.get("file")
+    if not attachment or not attachment.filename:
+        abort(400, "Attach a supporting document before submitting.")
     path = None
     saved_file = None
     connection = db()
@@ -97,8 +104,9 @@ def submit_training():
             )
             cursor.execute(
                 """INSERT INTO tbl_notifications (form_id, status, reason, notified_to, notified_by)
-                   SELECT %s, 'Pending', 'First Submission', id, %s FROM tbl_users WHERE role = 'Admin'""",
-                (form_id, g.user["id"]),
+                   SELECT %s, 'Pending', 'First Submission', id, %s FROM tbl_users
+                   WHERE role = 'Admin' OR id = %s""",
+                (form_id, g.user["id"], g.user["id"]),
             )
         connection.commit()
     except Exception:

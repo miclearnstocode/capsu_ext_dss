@@ -1,185 +1,137 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUp, Award, BookOpen, CalendarDays, ChartNoAxesColumnIncreasing,
-  ChartPie, ChevronDown, ClipboardCheck, Clock3, Database, GraduationCap,
-  Handshake, Star, Trophy, UserRoundPlus, UsersRound, Wallet,
-  type LucideIcon,
-} from "lucide-react";
+import { CalendarDays, ChartColumn, ChartPie, Check, ClipboardCheck, Clock3, Database, FileText, GraduationCap, Star, UsersRound, X } from "lucide-react";
+import { api } from "@/lib/flask-api/client";
+import { quarterOptionLabel, type QuarterOption, type ReportTotals, type TrainingReport } from "@/lib/flask-api/reports";
 import TrendChart from "./trend-chart";
 import styles from "./dashboard.module.css";
 
-type Metric = { label: string; value: number; change: number; icon: LucideIcon; tone: keyof typeof colors; percent?: boolean };
-const colors = {
-  blue: ["#dce9ff", "#196bfa", "#4384ff"],
-  green: ["#ddf7e5", "#0da454", "#64df78"],
-  purple: ["#ecddfc", "#9345ef", "#a16bfb"],
-  orange: ["#ffebd7", "#f88b28", "#ff9a41"],
-  aqua: ["#dcf4f5", "#09aeb6", "#2bcad0"],
-  sky: ["#e0edff", "#2874f3", "#53c7f6"],
-} as const;
+const tiles = [
+  ["Submitted trainings", FileText, "submitted"],
+  ["Pending review", Clock3, "pending"],
+  ["Approved trainings", Check, "approved"],
+  ["Rejected trainings", X, "rejected"],
+  ["Training days", CalendarDays, "training_days"],
+  ["Trainees", UsersRound, "trainees"],
+  ["Weighted trainees", GraduationCap, "weighted_trainees"],
+  ["Trainees surveyed", UsersRound, "surveyed"],
+  ["Quality rating / 5", Star, "quality"],
+  ["Timeliness rating / 5", Clock3, "timeliness"],
+  ["Supporting documents", Database, "supporting_documents"],
+] as const;
+const tones = [["#dce9ff", "#196bfa"], ["#ffebd7", "#a75209"], ["#ddf7e5", "#147845"], ["#ecddfc", "#7631c1"], ["#dcf4f5", "#087883"]] as const;
+const statuses = [["Pending", "pending", "#f9a94e"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
+const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
-const metrics: Metric[] = [
-  { label: "Community Programs", value: 65, change: 12, icon: UsersRound, tone: "blue" },
-  { label: "Training Activities", value: 100, change: 8, icon: GraduationCap, tone: "green" },
-  { label: "Beneficiaries", value: 100, change: 10, icon: Trophy, tone: "purple" },
-  { label: "Ratings", value: 100, change: 0, icon: Star, tone: "orange", percent: true },
-  { label: "Timeliness Rating", value: 100, change: 0, icon: Clock3, tone: "aqua", percent: true },
-  { label: "Adopters", value: 5, change: 0, icon: UserRoundPlus, tone: "green" },
-  { label: "Impact Assessment or Extension Program", value: 1, change: 0, icon: ClipboardCheck, tone: "purple" },
-  { label: "Ordinance / Resolution Proposed", value: 3, change: 0, icon: Database, tone: "sky" },
-  { label: "Awards / Recognition", value: 142, change: 5, icon: Award, tone: "green" },
-  { label: "Linkages / Partnerships", value: 142, change: 5, icon: Handshake, tone: "aqua" },
-  { label: "IEC / Techno Guide Materials Developed", value: 65, change: 8, icon: BookOpen, tone: "orange" },
-  { label: "Budget Allocation for Extension", value: 80, change: 3, icon: Wallet, tone: "blue", percent: true },
-];
-
-const sparks = [
-  [15, 27, 20, 32, 55, 57, 82, 91, 81],
-  [13, 34, 28, 54, 62, 53, 82, 89, 79],
-  [14, 18, 39, 30, 43, 65, 61, 90, 81],
-  [13, 19, 38, 63, 79, 85, 81, 74],
-  [13, 26, 49, 54, 46, 54, 78, 87, 76],
-  [16, 21, 38, 36, 44, 64, 61, 88, 93],
-  [13, 18, 38, 37, 60, 57, 68, 89, 78],
-  [12, 20, 39, 59, 62, 66, 88, 84, 76],
-  [13, 22, 41, 34, 43, 67, 64, 93, 87],
-  [12, 20, 22, 41, 46, 50, 74, 89, 78],
-  [14, 19, 39, 52, 44, 52, 75, 91, 81],
-  [12, 15, 35, 36, 52, 79, 88, 84, 71],
-];
-
-const periods = {
-  Monthly: { labels: ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"], values: [30, 52, 62, 69, 76, 88] },
-  Quarterly: { labels: ["Q1", "Q2", "Q3", "Q4"], values: [38, 55, 71, 86] },
-  Yearly: { labels: ["2021", "2022", "2023", "2024", "2025", "2026"], values: [25, 35, 46, 57, 72, 88] },
-} as const;
-
-const ranges = {
-  "30": { label: "Last 30 Days", factor: 1, total: 1000, shift: 0 },
-  "90": { label: "Last 90 Days", factor: 2.4, total: 2400, shift: 5 },
-  "365": { label: "Last 12 Months", factor: 7.6, total: 7600, shift: 9 },
-} as const;
-
-const distribution = [
-  { label: "Programs", share: 35, color: "#1767fb" },
-  { label: "Training", share: 30, color: "#5ed65c" },
-  { label: "Research", share: 20, color: "#ffa249" },
-  { label: "Others", share: 15, color: "#9559f9" },
-];
+function valueOf(totals: ReportTotals, key: typeof tiles[number][2]) {
+  const value = totals[key];
+  return typeof value === "number" ? value : value.average;
+}
 
 export default function AnalyticsDashboard({ admin = false }: { admin?: boolean }) {
-  const [period, setPeriod] = useState<keyof typeof periods>("Monthly");
-  const [range, setRange] = useState<keyof typeof ranges>("30");
-  const rangeId = useId();
-  const currentRange = ranges[range];
-  const currentPeriod = periods[period];
-  const overview = currentPeriod.values.map((value) => Math.min(100, value + currentRange.shift));
-  const number = new Intl.NumberFormat("en-US");
+  const [quarters, setQuarters] = useState<QuarterOption[]>([]);
+  const [selected, setSelected] = useState("");
+  const [report, setReport] = useState<TrainingReport | null>(null);
+  const [status, setStatus] = useState("Loading training metrics…");
+  useEffect(() => {
+    const controller = new AbortController();
+    api<QuarterOption[]>("/quarters", { signal: controller.signal }).then((items) => {
+      if (controller.signal.aborted) return;
+      setQuarters(items);
+      if (items.length) setSelected(String(items[0].id));
+      else setStatus("No reporting quarters are configured.");
+    }).catch((error) => { if (!controller.signal.aborted) setStatus(error.message); });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    if (!selected) return;
+    const controller = new AbortController();
+    api<TrainingReport>(`/reports?quarter=${encodeURIComponent(selected)}&summary=1`, { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setReport(data);
+        setStatus(data.scope);
+      }).catch((error) => { if (!controller.signal.aborted) setStatus(error.message); });
+    return () => controller.abort();
+  }, [selected]);
 
+  const history = report?.history ?? [];
+  const max = Math.max(4, Math.ceil(Math.max(0, ...history.map(({ approved }) => approved)) / 4) * 4);
+  const total = report?.totals.submitted ?? 0;
+  let offset = 0;
+  const segments = statuses.map(([, key, color]) => {
+    const start = offset;
+    if (total && report) offset += report.totals[key] / total * 100;
+    return `${color} ${start}% ${offset}%`;
+  });
   return (
     <main className={styles.main}>
       <header className={styles.header}>
         <div>
           <h1>{admin ? "Admin Dashboard" : "Dashboard"}</h1>
-          <p>{admin ? "Review campus submissions and track extension activity." : "Overview of your system’s key metrics and performance."}</p>
+          <p>Training submissions, verification status, and survey results.</p>
         </div>
         <div className={styles.dateFilter}>
           <CalendarDays aria-hidden="true" />
-          <label htmlFor={rangeId} className="sr-only">Date range</label>
-          <select id={rangeId} value={range} onChange={(event) => setRange(event.target.value as keyof typeof ranges)}>
-            {Object.entries(ranges).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+          <select aria-label="Reporting quarter" value={selected} onChange={(event) => {
+            setReport(null);
+            setStatus("Loading training metrics…");
+            setSelected(event.target.value);
+          }}>
+            {!quarters.length && <option value="">No quarters</option>}
+            {quarters.map((quarter) => <option key={quarter.id} value={quarter.id}>{quarterOptionLabel(quarter)}</option>)}
           </select>
-          <ChevronDown aria-hidden="true" />
         </div>
       </header>
-
-      {admin && (
-        <nav className={styles.adminActions} aria-label="Admin shortcuts">
-          <Link href="/verify"><ClipboardCheck aria-hidden="true" /> Verify submissions</Link>
-          <Link href="/view"><Database aria-hidden="true" /> View campus records</Link>
-        </nav>
-      )}
-
+      <nav className={styles.adminActions} aria-label="Dashboard shortcuts">
+        {admin ? <Link href="/verify"><ClipboardCheck aria-hidden="true" /> Verify submissions</Link>
+          : <Link href="/submissions"><FileText aria-hidden="true" /> Submit documents</Link>}
+        <Link href="/reports"><ChartColumn aria-hidden="true" /> Training reports</Link>
+      </nav>
+      <p role="status" className="mb-4 text-sm text-slate-600">{status}</p>
       <section className={styles.metrics} aria-label="Key metrics">
-        {metrics.map(({ label, value, change, icon: Icon, tone, percent }, index) => {
-          const [background, ink, line] = colors[tone];
+        {tiles.map(([label, Icon, key], index) => {
+          const [background, color] = tones[index % tones.length];
+          const value = report ? valueOf(report.totals, key) : null;
           return (
-            <article key={label} className={styles.metric} style={{ borderColor: `${ink}1c` }}>
-              <div className={styles.spark}>
-                <TrendChart values={sparks[index]} color={line} />
-              </div>
-              <div className={styles.metricIcon} style={{ background, color: ink }}>
-                <Icon aria-hidden="true" />
-              </div>
+            <article key={key} className={styles.metric} style={{ borderColor: `${color}25` }}>
+              <div className={styles.metricIcon} style={{ background, color }}><Icon aria-hidden="true" /></div>
               <div className={styles.metricText}>
                 <h2>{label}</h2>
-                <div className={styles.metricStat}>
-                  <strong>{percent ? `${value}%` : number.format(Math.round(value * currentRange.factor))}</strong>
-                  <span>
-                    <ArrowUp aria-hidden="true" />
-                    <span className="sr-only">Change </span>+{change}%
-                  </span>
-                </div>
+                <div className={styles.metricStat}><strong>{value === null ? "—" : numbers.format(value)}</strong></div>
               </div>
             </article>
           );
         })}
       </section>
-
       <section className={styles.charts} aria-label="Dashboard charts">
         <article className={styles.chartCard}>
-          <header className={styles.chartHeader}>
-            <h2><ChartNoAxesColumnIncreasing aria-hidden="true" /> Performance Overview</h2>
-            <div className={styles.periods} role="group" aria-label="Performance period">
-              {(Object.keys(periods) as Array<keyof typeof periods>).map((item) => (
-                <button key={item} type="button" aria-pressed={item === period} onClick={() => setPeriod(item)}>{item}</button>
-              ))}
-            </div>
-          </header>
-          <div
-            className={styles.lineChart}
-            role="img"
-            aria-label={`${period} performance. ${currentPeriod.labels.map((label, index) => `${label} ${overview[index]}`).join(", ")}.`}
-          >
-            <div className={styles.yAxis} aria-hidden="true">
-              {[100, 75, 50, 25, 0].map((value) => <span key={value}>{value}</span>)}
-            </div>
-            <div className={styles.plot} aria-hidden="true">
-              <div className={styles.plotGrid}>
-                {currentPeriod.labels.map((label, index) => (
-                  <span key={label} style={{ left: `${index / (overview.length - 1) * 100}%` }} />
-                ))}
+          <header className={styles.chartHeader}><h2><ChartColumn aria-hidden="true" /> Approved trainings by quarter</h2></header>
+          {history.length > 1 ? (
+            <div className={styles.lineChart} role="img" aria-label={history.map((item) => `${quarterOptionLabel(item)}: ${item.approved}`).join(", ")}>
+              <div className={styles.yAxis} aria-hidden="true">{[4, 3, 2, 1, 0].map((tick) => <span key={tick}>{max * tick / 4}</span>)}</div>
+              <div className={styles.plot} aria-hidden="true">
+                <div className={styles.plotGrid}>{history.map((item, i) => <span key={quarterOptionLabel(item)} style={{ left: `${i / (history.length - 1) * 100}%` }} />)}</div>
+                <div className={styles.plotCanvas}><TrendChart values={history.map(({ approved }) => approved / max * 100)} color="#1767fb" overview /></div>
+                <div className={styles.xAxis}>{history.map((item) => <span key={quarterOptionLabel(item)}>{quarterOptionLabel(item)}</span>)}</div>
               </div>
-              <div className={styles.plotCanvas}><TrendChart values={overview} color="#1767fb" overview /></div>
-              <div className={styles.xAxis}>{currentPeriod.labels.map((label) => <span key={label}>{label}</span>)}</div>
             </div>
-          </div>
+          ) : <p className="mt-4 text-sm text-slate-600">{history.length === 1 ? `${history[0].approved} approved in ${quarterOptionLabel(history[0])}.` : "No trend data available."}</p>}
         </article>
-
         <article className={`${styles.chartCard} ${styles.distributionCard}`}>
-          <header className={styles.chartHeader}>
-            <h2><ChartPie aria-hidden="true" /> Key Metrics Distribution</h2>
-          </header>
+          <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Submission statuses</h2></header>
           <div className={styles.distribution}>
-            <div className={styles.donut}>
-              <div><span>Total</span><strong>{number.format(currentRange.total)}</strong></div>
+            <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#e7edf9" }}>
+              <div><span>Total</span><strong>{numbers.format(total)}</strong></div>
             </div>
-            <ul className={styles.legend}>
-              {distribution.map(({ label, share, color }) => (
-                <li key={label}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span><strong>{share}%</strong></li>
-              ))}
-            </ul>
+            <ul className={styles.legend}>{statuses.map(([label, key, color]) => (
+              <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span><strong>{report ? numbers.format(report.totals[key]) : "—"}</strong></li>
+            ))}</ul>
           </div>
         </article>
       </section>
-
-      <footer className={styles.footer}>
-        <span>Sample data</span>
-        <span>Monitored and evaluated programs <strong>{number.format(Math.round(5 * currentRange.factor))}</strong></span>
-      </footer>
     </main>
   );
 }

@@ -25,21 +25,24 @@ export default function VerifyCard({
   const dialog = useRef<HTMLDialogElement>(null);
   const [showModal, setShowModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reviewError, setReviewError] = useState("");
   const [approvalStatus, setApprovalStatus] = useState<
     "approve" | "reject" | ""
   >("");
   const handleConfirm = async () => {
-    if (!approvalStatus) return;
+    if (!approvalStatus || (approvalStatus === "reject" && !reason.trim())) return;
+    setReviewError("");
     setLoading(true);
     try {
       await api<void>(`/forms/${form_id}/review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: approvalStatus === "approve" ? "Approved" : "Rejected" }),
+        body: JSON.stringify({ status: approvalStatus === "approve" ? "Approved" : "Rejected", reason: reason.trim() }),
       });
       window.location.reload();
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Unable to review the form.");
+      setReviewError(error instanceof Error ? error.message : "Unable to review the form.");
     } finally {
       setLoading(false);
     }
@@ -57,6 +60,8 @@ export default function VerifyCard({
         type="button"
         onClick={() => {
           setApprovalStatus("");
+          setReason("");
+          setReviewError("");
           setShowModal(true);
         }}
         aria-haspopup="dialog"
@@ -112,9 +117,17 @@ export default function VerifyCard({
                     </label>
                   </div>
 
+                  {approvalStatus && (
+                    <label className="w-full text-sm font-semibold">
+                      {approvalStatus === "reject" ? "Reason for rejection" : "Review note (optional)"}
+                      <textarea className="textarea mt-2" value={reason} maxLength={2000}
+                        onChange={(event) => setReason(event.target.value)} />
+                    </label>
+                  )}
+                  {reviewError && <p className="workspace-error w-full" role="alert">{reviewError}</p>}
                   <button
                     onClick={handleConfirm}
-                    disabled={loading || !approvalStatus}
+                    disabled={loading || !approvalStatus || (approvalStatus === "reject" && !reason.trim())}
                     className="btn btn-primary ml-auto"
                   >
                     Confirm

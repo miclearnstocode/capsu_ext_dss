@@ -30,7 +30,11 @@ export default function NotificationsPage() {
         read_by_user: item.read_by_user,
       })));
       setUnreadCount(unread);
-      if (unread) await api<void>("/notifications", { method: "PATCH" });
+      if (unread) {
+        await api<void>("/notifications", { method: "PATCH" });
+        setNotifications((current) => current.map((item) => ({ ...item, read_by_user: "read" })));
+        setUnreadCount(0);
+      }
     } catch {
       setError("Unable to load notifications.");
     } finally {

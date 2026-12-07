@@ -58,3 +58,14 @@
   .workspace-form-fields { grid-template-columns: minmax(0, 1fr); }
   .workspace-panel { border-radius: 16px; }
 }
+
+@media print {
+  body:has(.report-page) .workspace-sidebar { display: none; }
+  body:has(.report-page) .workspace-shell { display: block; }
+  .report-page .workspace-table-frame { overflow: visible; }
+  .report-page .workspace-table { font-size: 8pt; }
+  .report-page .workspace-table :is(th, td) { min-width: 0; padding: 4px; white-space: normal; }
+  .report-content { border: 0; box-shadow: none; }
+  .report-content tr { break-inside: avoid; }
+}
+.submission-dialog .breadcrumbs { display: none; }
