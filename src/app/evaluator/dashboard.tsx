@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CalendarDays, ChartColumn, ChartPie, CheckCircle2, ChevronDown, ClipboardCheck, Clock3, FileText, PauseCircle, XCircle } from "lucide-react";
 import styles from "../components/dashboard/dashboard.module.css";
+import { LoadingSkeleton, Skeleton } from "../components/loading-skeleton";
 import { SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
 import { reviewStatuses, submissionTotal, useReviewData, type ReviewStatus } from "./review-data";
 
@@ -71,7 +72,7 @@ export default function EvaluatorDashboard() {
               <div className={styles.metricText}>
                 <h2>{status === "Hold" ? "On hold" : status}</h2>
                 <div className={styles.metricStat}>
-                  <strong>{hasData ? format.format(counts[status]) : "—"}</strong>
+                  {loading ? <Skeleton className="h-5 w-9" /> : <strong>{hasData ? format.format(counts[status]) : "—"}</strong>}
                 </div>
               </div>
             </article>
@@ -86,9 +87,7 @@ export default function EvaluatorDashboard() {
           </header>
           {hasData && ranked.length === 0 && <p className="mt-4 text-sm text-slate-600">No staff submissions for this quarter.</p>}
           {loading && (
-            <div className="mt-4 space-y-4" aria-hidden="true">
-              {[0, 1, 2].map((row) => <div key={row} className="h-8 rounded-lg bg-slate-100 motion-safe:animate-pulse" />)}
-            </div>
+            <div className="mt-4"><LoadingSkeleton variant="lines" rows={5} label="Loading form totals" /></div>
           )}
           {ranked.length > 0 && (
             <ul className="mt-2 space-y-1">
@@ -124,7 +123,7 @@ export default function EvaluatorDashboard() {
             <div className={styles.donut} style={{ background: total ? `conic-gradient(${slices.join(", ")})` : "#e7edf9" }}>
               <div>
                 <span>Total</span>
-                <strong>{hasData ? format.format(total) : "—"}</strong>
+                {loading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{hasData ? format.format(total) : "—"}</strong>}
               </div>
             </div>
             <ul className={styles.legend}>
@@ -132,7 +131,7 @@ export default function EvaluatorDashboard() {
                 <li key={status}>
                   <i aria-hidden="true" style={{ backgroundColor: statusStyles[status].color }} />
                   <span>{status === "Hold" ? "On hold" : status}</span>
-                  <strong>{hasData ? format.format(counts[status]) : "—"}</strong>
+                  {loading ? <Skeleton className="h-5 w-9" /> : <strong>{hasData ? format.format(counts[status]) : "—"}</strong>}
                 </li>
               ))}
             </ul>

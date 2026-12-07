@@ -93,7 +93,9 @@ def submission_training_report(cursor, quarters, quarter_id, campus_id):
                    t.duration AS duration_weight, t.persons_trained AS num_persons_trained,
                    t.persons_trained_weighted AS weighted_trainees, t.trainees_surveyed AS num_trainees_surveyed,
                    NULL AS support_file_path,
-                   (COALESCE(t.support_docs, '') <> '' OR COALESCE(t.drive_view_url, '') <> '') AS attachment_available,
+                   (COALESCE(t.support_docs, '') <> '' OR COALESCE(t.drive_view_url, '') <> ''
+                    OR EXISTS (SELECT 1 FROM submission_attachments a
+                               WHERE a.submission_type = 'trainings' AND a.submission_id = t.submission_id)) AS attachment_available,
                    {rating_columns}
             FROM trainings t JOIN tbl_users u ON u.id = t.user_id JOIN campus c ON c.id = u.campus_id
             WHERE {scope} AND t.quarter_id = %s

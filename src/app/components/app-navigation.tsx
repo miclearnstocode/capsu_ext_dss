@@ -8,6 +8,7 @@ import { Bell, ChartColumn, ClipboardCheck, Database, FileText, House, LayoutGri
 import { api, type NotificationList, type User } from "@/lib/flask-api/client";
 import { dashboardPath } from "@/lib/flask-api/role-routing";
 import styles from "./app-navigation.module.css";
+import SignOutDialog from "./sign-out-dialog";
 
 const links = [
   { label: "Submit documents", href: "/submissions", icon: LayoutGrid },
@@ -77,9 +78,7 @@ export default function AppNavigation({ user, children }: { user: User; children
             );
           })}
         </nav>
-        <Link href="/account" className={styles.avatar} aria-current={pathname === "/account" ? "page" : undefined} aria-label="My account" title="My account">
-          {initial}
-        </Link>
+        <SignOutDialog triggerClassName={`${styles.avatar} cursor-pointer`} avatar={initial} accountPage={pathname === "/account"} />
       </aside>
       {pathname === "/" ? children : <main className={`${styles.workspace} workspace-content`}>{children}</main>}
     </div>

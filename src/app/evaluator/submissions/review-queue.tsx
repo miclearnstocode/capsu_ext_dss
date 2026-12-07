@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../../components/loading-skeleton";
+
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ClipboardList } from "lucide-react";
@@ -29,7 +31,7 @@ export default function ReviewQueue({ initialQuarter = "" }: { initialQuarter?: 
         />
       </label>
       {error ? <p className="workspace-error" role="alert">{error}</p> : loading ? (
-        <p role="status" className="workspace-panel workspace-status">Loading forms to review…</p>
+        <LoadingSkeleton variant="cards" rows={6} label="Loading forms to review" />
       ) : forms.length === 0 ? (
         <p className="text-sm text-slate-600">No staff submissions for this quarter.</p>
       ) : (

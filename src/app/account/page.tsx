@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { LayoutDashboard, LogOut, UserRound } from "lucide-react";
+import { LayoutDashboard, UserRound } from "lucide-react";
 import { dashboardPath } from "@/lib/flask-api/role-routing";
 import { getUser } from "@/lib/flask-api/server";
 import PageHeading from "../components/page-heading";
+import SignOutDialog from "../components/sign-out-dialog";
 
 export default async function Account() {
   const user = await getUser();
@@ -21,11 +22,7 @@ export default async function Account() {
           <Link href={dashboardPath(user?.role ?? "Staff")} className="btn btn-primary">
             <LayoutDashboard aria-hidden="true" className="size-4" /> Go to dashboard
           </Link>
-          <form action="/auth/signout" method="POST">
-            <button type="submit" className="btn btn-outline">
-              <LogOut aria-hidden="true" className="size-4" /> Sign out
-            </button>
-          </form>
+          <SignOutDialog triggerClassName="btn btn-outline" />
         </div>
       </section>
     </div>

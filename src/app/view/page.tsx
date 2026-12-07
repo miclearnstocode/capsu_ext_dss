@@ -1,18 +1,20 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import { useEffect, useState } from "react";
 import PageHeading from "../components/page-heading";
-import { api, submissionAttachmentUrl } from "@/lib/flask-api/client";
+import { api } from "@/lib/flask-api/client";
+import SubmissionAttachmentLinks, { hasSubmissionAttachments, type SubmissionRecord } from "../submissions/submission-attachments";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "../submissions/quarter-select";
-import { cellValue, friendlyLabel, isExternalAttachment, SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
+import { cellValue, friendlyLabel, SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
 
-type Submission = Record<string, string | number | boolean | null> & {
+type Submission = SubmissionRecord & {
   submission_type: string;
   submission_id: number;
-  drive_view_url?: string | null;
 };
 
-const HIDDEN_COLUMNS = new Set(["submission_type", "drive_id", "drive_view_url"]);
+const HIDDEN_COLUMNS = new Set(["submission_type", "drive_id", "drive_view_url", "attachments"]);
 
 export default function ViewRecordsPage() {
   const [rows, setRows] = useState<Submission[]>([]);
@@ -79,7 +81,7 @@ export default function ViewRecordsPage() {
       </div>
 
       {error ? <p role="alert" className="workspace-error">{error}</p> : loading ? (
-        <p role="status" className="workspace-panel workspace-status">Loading records…</p>
+        <LoadingSkeleton variant="table" rows={6} label="Loading records" />
       ) : groups.size === 0 ? (
         <p className="workspace-panel workspace-status">
           {form || quarterFilter ? "No records match these filters." : "No records have been submitted yet."}
@@ -89,7 +91,7 @@ export default function ViewRecordsPage() {
           {Array.from(groups, ([name, records]) => {
             const headingId = `records-${name}`;
             const columns = Object.keys(records[0]).filter((key) => !HIDDEN_COLUMNS.has(key));
-            const hasAttachments = records.some((row) => row.drive_view_url);
+            const hasAttachments = records.some(hasSubmissionAttachments);
             return (
               <section key={name} className="workspace-panel min-w-0 overflow-hidden">
                 <header className="flex flex-wrap items-center justify-between gap-2 p-4">
@@ -101,13 +103,11 @@ export default function ViewRecordsPage() {
                     <thead>
                       <tr>
                         {columns.map((column) => <th key={column} scope="col">{friendlyLabel(column)}</th>)}
-                        {hasAttachments && <th scope="col">{friendlyLabel("drive_view_url")}</th>}
+                        {hasAttachments && <th scope="col">Supporting attachments</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {records.map((row) => {
-                        const attachment = row.drive_view_url;
-                        const external = attachment ? isExternalAttachment(attachment) : false;
                         return (
                           <tr key={row.submission_id}>
                             {columns.map((column) => (
@@ -119,16 +119,9 @@ export default function ViewRecordsPage() {
                             ))}
                             {hasAttachments && (
                               <td>
-                                {attachment ? (
-                                  <a
-                                    href={external ? attachment : submissionAttachmentUrl(name, row.submission_id)}
-                                    target={external ? "_blank" : undefined}
-                                    rel={external ? "noreferrer" : undefined}
-                                    className="whitespace-nowrap font-semibold text-blue-700 underline underline-offset-2"
-                                  >
-                                    Open attachment
-                                  </a>
-                                ) : "—"}
+                                {hasSubmissionAttachments(row)
+                                  ? <SubmissionAttachmentLinks table={name} submissionId={row.submission_id} row={row} />
+                                  : "—"}
                               </td>
                             )}
                           </tr>

@@ -6,6 +6,7 @@ import { CalendarDays, ChartColumn, ChartPie, Check, ClipboardCheck, Clock3, Dat
 import { api } from "@/lib/flask-api/client";
 import { quarterOptionLabel, type QuarterOption, type ReportTotals, type TrainingReport } from "@/lib/flask-api/reports";
 import TrendChart from "./trend-chart";
+import { LoadingSkeleton, Skeleton } from "../loading-skeleton";
 import styles from "./dashboard.module.css";
 
 const tiles = [
@@ -66,6 +67,7 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
   const current = result?.quarter === selected ? result : null;
   const report = current?.report ?? null;
   const status = selected ? current?.status ?? "Loading training metrics…" : quarterStatus;
+  const loading = loadingShell || (selected ? !current : quarterStatus.startsWith("Loading"));
   const history = report?.history ?? [];
   const max = Math.max(4, Math.ceil(Math.max(0, ...history.map(({ approved }) => approved)) / 4) * 4);
   const total = report?.totals.submitted ?? 0;
@@ -109,7 +111,7 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
               <div className={styles.metricIcon} style={{ background, color }}><Icon aria-hidden="true" /></div>
               <div className={styles.metricText}>
                 <h2>{label}</h2>
-                <div className={styles.metricStat}><strong>{value === null ? "—" : numbers.format(value)}</strong></div>
+                <div className={styles.metricStat}>{loading ? <Skeleton className="h-7 w-12" /> : <strong>{value === null ? "—" : numbers.format(value)}</strong>}</div>
               </div>
             </article>
           );
@@ -118,7 +120,9 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
       <section className={styles.charts} aria-label="Dashboard charts">
         <article className={styles.chartCard}>
           <header className={styles.chartHeader}><h2><ChartColumn aria-hidden="true" /> Approved trainings by quarter</h2></header>
-          {history.length > 1 ? (
+          {loading ? (
+            <div className="mt-4"><LoadingSkeleton variant="lines" rows={5} label="Loading training trend" /></div>
+          ) : history.length > 1 ? (
             <div className={styles.lineChart} role="img" aria-label={history.map((item) => `${quarterOptionLabel(item)}: ${item.approved}`).join(", ")}>
               <div className={styles.yAxis} aria-hidden="true">{[4, 3, 2, 1, 0].map((tick) => <span key={tick}>{max * tick / 4}</span>)}</div>
               <div className={styles.plot} aria-hidden="true">
@@ -133,10 +137,10 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
           <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Submission statuses</h2></header>
           <div className={styles.distribution}>
             <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#e7edf9" }}>
-              <div><span>Total</span><strong>{report ? numbers.format(total) : "—"}</strong></div>
+              <div><span>Total</span>{loading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{report ? numbers.format(total) : "—"}</strong>}</div>
             </div>
             <ul className={styles.legend}>{statuses.map(([label, key, color]) => (
-              <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span><strong>{report ? numbers.format(report.totals[key]) : "—"}</strong></li>
+              <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span>{loading ? <Skeleton className="h-3 w-5" /> : <strong>{report ? numbers.format(report.totals[key]) : "—"}</strong>}</li>
             ))}</ul>
           </div>
         </article>

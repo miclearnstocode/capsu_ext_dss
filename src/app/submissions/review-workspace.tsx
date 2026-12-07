@@ -1,17 +1,20 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import PageHeading from "../components/page-heading";
-import { api, submissionAttachmentUrl, type User } from "@/lib/flask-api/client";
+import { api, type User } from "@/lib/flask-api/client";
 import { SUBMISSION_TABLE_LABELS } from "./table-labels";
+import SubmissionAttachmentLinks, { hasSubmissionAttachments, type SubmissionRecord } from "./submission-attachments";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-select";
 
 type SubmissionTable = { name: string };
 const statuses = ["Pending", "Hold", "Accepted", "Rejected"] as const;
 type Status = (typeof statuses)[number];
 
-type Submission = Record<string, string | number | boolean | null> & {
+type Submission = SubmissionRecord & {
   submission_type: string;
   submission_id: number;
   decision_status: Status;
@@ -201,7 +204,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
         </section>
       )}
 
-      {loading ? <p className="workspace-panel workspace-status">Loading submissions…</p> : visibleRows.length > 0 ? (
+      {loading ? <LoadingSkeleton variant="table" rows={7} label="Loading submissions" /> : visibleRows.length > 0 ? (
         <div className="grid gap-4">
           {visibleRows.map((row) => {
             const key = rowKey(row);
@@ -216,7 +219,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                 </header>
                 <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                   {Object.entries(row)
-                    .filter(([name]) => name !== "submission_type" && name !== "drive_id" && name !== "drive_view_url")
+                    .filter(([name]) => !["submission_type", "drive_id", "drive_view_url", "attachments"].includes(name))
                     .map(([name, value]) => (
                       <div key={name} className="min-w-0">
                         <dt className="text-xs font-semibold text-slate-500">{friendlyLabel(name)}</dt>
@@ -225,23 +228,14 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                         </dd>
                       </div>
                     ))}
-                  {typeof row.drive_view_url === "string" && row.drive_view_url ? (
+                  {hasSubmissionAttachments(row) && (
                     <div className="min-w-0">
-                      <dt className="text-xs font-semibold text-slate-500">Supporting attachment</dt>
-                      <dd className="mt-0.5 text-sm">
-                        <a
-                          href={/^https?:\/\//i.test(row.drive_view_url)
-                            ? row.drive_view_url
-                            : submissionAttachmentUrl(row.submission_type, row.submission_id)}
-                          target={/^https?:\/\//i.test(row.drive_view_url) ? "_blank" : undefined}
-                          rel={/^https?:\/\//i.test(row.drive_view_url) ? "noreferrer" : undefined}
-                          className="font-semibold text-blue-700 underline underline-offset-2"
-                        >
-                          Open attachment
-                        </a>
+                      <dt className="text-xs font-semibold text-slate-500">Supporting attachments</dt>
+                      <dd className="mt-0.5">
+                        <SubmissionAttachmentLinks table={row.submission_type} submissionId={row.submission_id} row={row} />
                       </dd>
                     </div>
-                  ) : null}
+                  )}
                 </dl>
                 {form && user?.role === "Evaluator" ? (
                   <div className="mt-4 border-t border-slate-200 pt-4">

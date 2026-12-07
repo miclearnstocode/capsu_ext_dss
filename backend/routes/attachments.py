@@ -31,17 +31,15 @@ def attachment(path):
 
 
 @blueprint.get("/submission-attachments/<table_name>/<int:submission_id>")
+@blueprint.get("/submission-attachments/<table_name>/<int:submission_id>/<int:attachment_id>")
 @authenticated
-def submission_attachment(table_name, submission_id):
-    from backend.routes.submissions import TABLE_FIELDS
+def submission_attachment(table_name, submission_id, attachment_id=None):
+    from backend.routes.submissions import get_table
 
-    if table_name not in TABLE_FIELDS or not any(
-        field["kind"] == "file" for field in TABLE_FIELDS[table_name]
-    ):
-        abort(404)
+    get_table(table_name)
     with db().cursor() as cursor:
         cursor.execute(
-            f"SELECT user_id, drive_view_url FROM `{table_name}` WHERE submission_id = %s",
+            f"SELECT * FROM `{table_name}` WHERE submission_id = %s",
             (submission_id,),
         )
         submission = cursor.fetchone()
@@ -55,7 +53,17 @@ def submission_attachment(table_name, submission_id):
     elif g.user["role"] != "Admin" and submission["user_id"] != g.user["id"]:
         abort(403)
 
-    stored_path = submission["drive_view_url"]
+    if attachment_id is None:
+        stored_path = submission.get("drive_view_url")
+    else:
+        with db().cursor() as cursor:
+            cursor.execute(
+                """SELECT storage_reference FROM submission_attachments
+                   WHERE submission_type = %s AND submission_id = %s AND id = %s""",
+                (table_name, submission_id, attachment_id),
+            )
+            file = cursor.fetchone()
+        stored_path = file["storage_reference"] if file else None
     if not stored_path or "://" in stored_path:
         abort(404)
     if stored_path.startswith(REFERENCE_PREFIX):

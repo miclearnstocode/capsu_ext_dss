@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../../components/loading-skeleton";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type User } from "@/lib/flask-api/client";
 import PageHeading from "../../components/page-heading";
@@ -213,7 +215,7 @@ export default function EvaluatorWorkspace({ currentUserId }: { currentUserId: s
         </form>
         <section className="workspace-panel p-5">
           <h2 className="text-lg font-semibold">User accounts</h2>
-          {loading ? <p className="mt-3 text-sm">Loading accounts…</p> : (
+          {loading ? <LoadingSkeleton variant="lines" rows={4} label="Loading accounts" /> : (
             <ul className="mt-2 max-h-96 divide-y divide-slate-200 overflow-y-auto">
               {accounts.map((account) => (
                 <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -235,7 +237,7 @@ export default function EvaluatorWorkspace({ currentUserId }: { currentUserId: s
       </div>
       <section className="workspace-panel p-5">
         <h2 className="text-lg font-semibold">Decision history</h2>
-        {loading ? <p className="mt-3 text-sm">Loading decisions…</p> : history.items.length === 0 ? (
+        {loading ? <LoadingSkeleton variant="table" label="Loading decisions" /> : history.items.length === 0 ? (
           <p className="mt-3 text-sm text-slate-600">No evaluator decisions recorded yet.</p>
         ) : (
           <>

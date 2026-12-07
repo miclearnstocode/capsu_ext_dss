@@ -1,11 +1,14 @@
 "use client";
 
-import { ClipboardList } from "lucide-react";
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
+import { Check, ChevronDown, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import PageHeading from "../components/page-heading";
-import { api, submissionAttachmentUrl, type User } from "@/lib/flask-api/client";
-import { cellValue, friendlyLabel, isExternalAttachment, SUBMISSION_TABLE_LABELS } from "./table-labels";
+import { api, type User } from "@/lib/flask-api/client";
+import { cellValue, friendlyLabel, SUBMISSION_TABLE_LABELS } from "./table-labels";
+import SubmissionAttachmentLinks, { hasSubmissionAttachments, submissionAttachmentItems, type SubmissionRecord } from "./submission-attachments";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-select";
 
 type Field = {
@@ -21,16 +24,18 @@ type Field = {
 };
 
 type SubmissionTable = { name: string; fields: Field[] };
-type Submission = Record<string, string | number | boolean | null>;
+type Submission = SubmissionRecord;
 
 const EMPTY_VALUE = "";
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
-function submissionFields(fields: Field[]) {
-  const visible = fields.filter(({ name }) => name !== "drive_id" && name !== "drive_view_url");
-  if (!visible.some(({ name }) => name === "attachment") && fields.some(({ name }) => name === "drive_view_url")) {
-    return [...visible, { name: "attachment", kind: "file", required: false, nullable: true } satisfies Field];
-  }
-  return visible;
+function submissionFields(table: string, fields: Field[]) {
+  const hasProgramStatus = table === "extension_programs" || table === "extension_projects";
+  return fields
+    .filter(({ name }) => name !== "drive_id" && name !== "drive_view_url")
+    .map((field): Field => hasProgramStatus && field.name === "status" && field.kind !== "select"
+      ? { ...field, kind: "select", choices: ["New", "Ongoing", "Completed"] }
+      : field);
 }
 
 function initialValues(fields: Field[]) {
@@ -57,7 +62,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const quarterFilter = reportingPeriod?.quarter ?? standaloneQuarterFilter;
   const [user, setUser] = useState<User | null>(null);
   const [values, setValues] = useState<Record<string, string | number | boolean>>({});
-  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [replacements, setReplacements] = useState<Record<string, File>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
   const needsQuarter = reportingPeriod?.quarter === "" && editingId === null;
   const [loading, setLoading] = useState(true);
@@ -75,7 +81,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     const selected = tables.find((candidate) => candidate.name === table);
     if (!selected) throw new Error("Unknown submission table.");
     setDefinition(selected);
-    setValues(initialValues(submissionFields(selected.fields)));
+    setValues(initialValues(submissionFields(selected.name, selected.fields)));
     setUser(currentUser);
     setRows(submissions);
     if (quarterOptions) setQuarters(quarterOptions);
@@ -94,23 +100,47 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     return () => { active = false; };
   }, [refresh]);
 
-  const fields = useMemo(() => submissionFields(definition?.fields ?? []), [definition]);
+  const fields = useMemo(() => definition ? submissionFields(definition.name, definition.fields) : [], [definition]);
   const visibleRows = quarterFilter ? rows.filter((row) => String(row.quarter_id) === quarterFilter) : rows;
-  const columns = Object.keys(rows[0] ?? {}).filter((column) => column !== "drive_id" && column !== "drive_view_url");
+  const columns = Object.keys(rows[0] ?? {}).filter((column) => !["drive_id", "drive_view_url", "attachments"].includes(column));
+  const editingSubmission = rows.find((row) => Number(row.submission_id) === editingId);
+  const statusChoices = fields.find(({ name }) => name === "status")?.choices;
+  const savedStatus = editingSubmission?.status;
+  const unchangedLegacyStatus = typeof savedStatus === "string" && savedStatus !== "" &&
+    values.status === savedStatus && statusChoices && !statusChoices.includes(savedStatus);
+  const savedAttachments = editingSubmission && editingId !== null
+    ? submissionAttachmentItems(table, editingId, editingSubmission)
+    : [];
 
   function setField(name: string, value: string | number | boolean) {
     setValues((current) => ({ ...current, [name]: value }));
+  }
+
+  function stageUploads(files: File[], changed: Record<string, File>) {
+    const pending = [...files, ...Object.values(changed)];
+    if (pending.some((file) => !/\.pdf$/i.test(file.name))) {
+      setError("Choose PDF files only.");
+      return;
+    }
+    if (pending.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES) {
+      setError("Selected PDFs must be 20 MB or smaller in total.");
+      return;
+    }
+    setAttachments(files);
+    setReplacements(changed);
+    setError("");
   }
 
   function beginEdit(row: Submission) {
     const next = initialValues(fields);
     for (const field of fields) {
       const value = row[field.name];
-      next[field.name] = value === null || value === undefined ? EMPTY_VALUE : value;
+      next[field.name] = value === null || value === undefined || Array.isArray(value) ? EMPTY_VALUE : value;
     }
     setEditingId(Number(row.submission_id));
     setValues(next);
-    setAttachment(null);
+    setAttachments([]);
+    setReplacements({});
     setNotice("");
     setError("");
     if (reportingPeriod) {
@@ -123,7 +153,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   function cancelEdit() {
     setEditingId(null);
     setValues(initialValues(fields));
-    setAttachment(null);
+    setAttachments([]);
+    setReplacements({});
     setError("");
     setNotice("");
   }
@@ -139,24 +170,31 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       const path = `/submissions/${encodeURIComponent(table)}${editingId === null ? "" : `/${editingId}`}`;
       const body = new FormData();
       for (const [name, value] of Object.entries(values)) {
-        if (name === "attachment" || (name === "quarter_id" && editingId !== null && value === EMPTY_VALUE)) continue;
+        if (name === "attachment" || (name === "status" && unchangedLegacyStatus) || (name === "quarter_id" && editingId !== null && value === EMPTY_VALUE)) continue;
         const text = String(value);
         body.append(name, name === "authors"
           ? text.split("\n").map((author) => author.trim()).filter(Boolean).join("\n")
           : text);
       }
       if (reportingPeriod && editingId === null) body.set("quarter_id", reportingPeriod.quarter);
-      if (attachment) body.append("attachment", attachment);
+      for (const file of attachments) body.append("attachment", file);
+      for (const [id, file] of Object.entries(replacements)) body.append(`replace_attachment_${id}`, file);
       await api(path, {
         method: editingId === null ? "POST" : "PATCH",
         body,
       });
-      await refresh();
       if (!reportingPeriod) setQuarterFilter((current) => current ? String(values.quarter_id) : current);
       form.reset();
+      setValues(initialValues(fields));
       setEditingId(null);
-      setAttachment(null);
+      setAttachments([]);
+      setReplacements({});
       setNotice(editingId === null ? "Submission created." : "Submission updated.");
+      try {
+        await refresh();
+      } catch {
+        setError("Submission saved. Refresh the page to update the list.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save submission.");
     } finally {
@@ -195,7 +233,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       {error ? <p className="workspace-error mb-4" role="alert">{error}</p> : null}
       {notice ? <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p> : null}
 
-      {loading ? <p className="workspace-panel workspace-status">Loading submissions…</p> : (
+      {loading ? <LoadingSkeleton variant="form" rows={6} label="Loading submission form" /> : (
         <>
           {user?.role === "Staff" && definition ? (
             <form ref={formRef} onSubmit={submit} className="workspace-panel mb-6 space-y-4 p-4 sm:p-6">
@@ -211,10 +249,88 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                 {fields.map((field) => {
                   if (reportingPeriod && field.name === "quarter_id") return null;
                   const value = values[field.name] ?? EMPTY_VALUE;
-                  const label = field.kind === "file" ? "Supporting attachment" : friendlyLabel(field.name);
-                  const currentAttachment = editingId === null
-                    ? null
-                    : rows.find((row) => Number(row.submission_id) === editingId)?.drive_view_url;
+                  if (field.kind === "file") {
+                    return (
+                      <div key={field.name} className="space-y-2 sm:col-span-2">
+                        <label className="block text-sm font-medium text-slate-800">
+                          <span className="mb-1.5 block">Add supporting PDFs</span>
+                          <input
+                            name="attachment"
+                            type="file"
+                            multiple
+                            accept=".pdf,application/pdf"
+                            disabled={saving}
+                            onChange={(event) => {
+                              const selected = Array.from(event.currentTarget.files ?? []);
+                              event.currentTarget.value = "";
+                              if (selected.length) stageUploads([...attachments, ...selected], replacements);
+                            }}
+                            className="file-input file-input-bordered w-full"
+                          />
+                        </label>
+                        <p className="text-xs text-slate-500">PDF only. You can add more than one file, up to 20 MB in total per save.</p>
+                        {attachments.length > 0 && (
+                          <ul className="grid gap-1 text-sm">
+                            {attachments.map((file, index) => (
+                              <li key={index} className="flex flex-wrap items-center gap-2">
+                                <span className="[overflow-wrap:anywhere]">{file.name}</span>
+                                <button type="button" disabled={saving} aria-label={`Remove ${file.name}`}
+                                  className="text-blue-700 underline"
+                                  onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>
+                                  Remove
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {savedAttachments.length > 0 && (
+                          <fieldset className="space-y-2">
+                            <legend className="text-sm font-medium text-slate-800">Saved attachments</legend>
+                            <ol className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50">
+                              {savedAttachments.map(({ key, number, name, href, external }) => (
+                                <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                                    <span className="mr-2 font-semibold tabular-nums text-slate-700">{number}.</span>
+                                    <a href={href} target={external ? "_blank" : undefined}
+                                      rel={external ? "noreferrer" : undefined}
+                                      className="font-medium text-blue-700 underline underline-offset-2">{name}</a>
+                                    {replacements[key] && (
+                                      <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].name}</p>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {replacements[key] && (
+                                      <button type="button" className="btn btn-xs btn-ghost" disabled={saving}
+                                        onClick={() => {
+                                          const next = { ...replacements };
+                                          delete next[key];
+                                          stageUploads(attachments, next);
+                                        }}>
+                                        Undo
+                                      </button>
+                                    )}
+                                    <label className="btn btn-xs btn-outline cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700">
+                                      Replace PDF {number}
+                                      <input type="file" className="sr-only" accept=".pdf,application/pdf" disabled={saving}
+                                        aria-label={`Replace PDF ${number}: ${name}`}
+                                        onChange={(event) => {
+                                          const file = event.currentTarget.files?.[0];
+                                          event.currentTarget.value = "";
+                                          if (file) stageUploads(attachments, { ...replacements, [key]: file });
+                                        }}
+                                      />
+                                    </label>
+                                  </div>
+                                </li>
+                              ))}
+                            </ol>
+                            <p className="text-xs text-slate-500">Saving a replacement sends the previous file to Drive Trash if it was uploaded here.</p>
+                          </fieldset>
+                        )}
+                      </div>
+                    );
+                  }
+                  const label = friendlyLabel(field.name);
                   if (field.name === "authors") {
                     const authors = String(value).split(/\r?\n/);
                     return (
@@ -260,14 +376,17 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   }
                   if (field.kind === "checkbox") {
                     return (
-                      <label key={field.name} className="flex min-h-11 items-center gap-3 text-sm font-medium text-slate-800">
+                      <label key={field.name} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
                         <input
                           type="checkbox"
                           name={field.name}
                           checked={value === true || value === 1 || value === "1"}
                           onChange={(event) => setField(field.name, event.target.checked)}
-                          className="checkbox checkbox-primary"
+                          className="peer sr-only"
                         />
+                        <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded border-2 border-blue-600 bg-white text-transparent peer-checked:bg-blue-600 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-700">
+                          <Check size={14} strokeWidth={3} />
+                        </span>
                         {label}
                       </label>
                     );
@@ -277,44 +396,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       <span className="mb-1.5 block text-sm font-medium text-slate-800">
                         {label}{field.required ? <span aria-hidden="true"> *</span> : null}
                       </span>
-                      {field.kind === "file" ? (
-                        <div>
-                          {editingId !== null && typeof rows.find((row) => Number(row.submission_id) === editingId)?.drive_view_url === "string" ? (
-                            <p className="mb-2 text-sm text-slate-600">
-                              Existing attachment saved. Choose a file to replace it, or{" "}
-                              <a
-                                href={typeof currentAttachment === "string" && isExternalAttachment(currentAttachment)
-                                  ? currentAttachment
-                                  : submissionAttachmentUrl(table, editingId)}
-                                className="font-semibold text-blue-700 underline"
-                              >
-                                open it
-                              </a>.
-                            </p>
-                          ) : null}
-                          <input
-                            key={editingId ?? "new"}
-                            name="attachment"
-                            type="file"
-                            accept=".pdf,application/pdf"
-                            onChange={(event) => {
-                              const input = event.currentTarget;
-                              const file = input.files?.[0] ?? null;
-                              if (file && !/\.pdf$/i.test(file.name)) {
-                                input.setCustomValidity("Choose a PDF file.");
-                                setAttachment(null);
-                                setError("Choose a PDF file.");
-                                return;
-                              }
-                              input.setCustomValidity("");
-                              setAttachment(file);
-                              setError("");
-                            }}
-                            className="file-input file-input-bordered w-full"
-                          />
-                          <p className="mt-1 text-xs text-slate-500">PDF only, up to 20 MB.</p>
-                        </div>
-                      ) : field.kind === "textarea" ? (
+                      {field.kind === "textarea" ? (
                         <textarea
                           name={field.name}
                           value={String(value)}
@@ -331,16 +413,26 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           onChange={(quarter) => setField(field.name, quarter)}
                         />
                       ) : field.kind === "select" ? (
-                        <select
-                          name={field.name}
-                          value={String(value)}
-                          required={field.required}
-                          onChange={(event) => setField(field.name, event.target.value)}
-                          className="select select-bordered w-full"
-                        >
-                          <option value="">Select…</option>
-                          {(field.choices ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}
-                        </select>
+                        <div className="relative">
+                          <select
+                            name={field.name}
+                            value={String(value)}
+                            required={field.required}
+                            onChange={(event) => setField(field.name, event.target.value)}
+                            className={field.name === "status"
+                              ? "select select-bordered w-full appearance-none bg-none pr-10"
+                              : "select select-bordered w-full"}
+                          >
+                            <option value="">{field.name === "status" ? "Select status" : "Select…"}</option>
+                            {field.name === "status" && unchangedLegacyStatus && (
+                              <option value={String(value)} disabled>{String(value)} (saved status)</option>
+                            )}
+                            {(field.choices ?? []).map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+                          </select>
+                          {field.name === "status" && (
+                            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-600" />
+                          )}
+                        </div>
                       ) : (
                         <input
                           name={field.name}
@@ -397,7 +489,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   <thead className="bg-slate-50 text-xs text-slate-600">
                     <tr>
                       {columns.map((column) => <th key={column} scope="col" className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>)}
-                      {fields.some((field) => field.kind === "file") ? <th scope="col" className="whitespace-nowrap font-semibold">Supporting attachment</th> : null}
+                      {fields.some((field) => field.kind === "file") ? <th scope="col" className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
                       {user?.role === "Staff" ? <th scope="col" className="font-semibold">Actions</th> : null}
                     </tr>
                   </thead>
@@ -416,18 +508,9 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                             ))}
                           {fields.some((field) => field.kind === "file") ? (
                             <td>
-                              {typeof row.drive_view_url === "string" && row.drive_view_url ? (
-                                <a
-                                  href={isExternalAttachment(row.drive_view_url)
-                                    ? row.drive_view_url
-                                    : submissionAttachmentUrl(table, submissionId)}
-                                  target={isExternalAttachment(row.drive_view_url) ? "_blank" : undefined}
-                                  rel={isExternalAttachment(row.drive_view_url) ? "noreferrer" : undefined}
-                                  className="whitespace-nowrap font-semibold text-blue-700 underline underline-offset-2"
-                                >
-                                  Open attachment
-                                </a>
-                              ) : "—"}
+                              {hasSubmissionAttachments(row)
+                                ? <SubmissionAttachmentLinks table={table} submissionId={submissionId} row={row} />
+                                : "—"}
                             </td>
                           ) : null}
                           {user?.role === "Staff" ? (

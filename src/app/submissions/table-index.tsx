@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import {
   ArrowUpRight,
   BriefcaseBusiness,
@@ -74,7 +76,7 @@ export default function SubmissionTableIndex() {
         <QuarterSelect quarters={quarters} value={quarter} onChange={setQuarter} />
       </label>
       {error ? <p className="workspace-error" role="alert">{error}</p> : null}
-      {loading ? <p className="workspace-panel workspace-status">Loading forms…</p> : (
+      {loading ? <LoadingSkeleton variant="cards" rows={8} label="Loading submission forms" /> : (
         <div className="workspace-card-grid">
           {tables.map(({ name }) => {
             const form = SUBMISSION_TABLE_LABELS.find((table) => table.name === name);

@@ -59,8 +59,9 @@ export function attachmentUrl(path: string) {
   return "/api/backend/attachments/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-export function submissionAttachmentUrl(table: string, submissionId: number) {
-  return `/api/backend/submission-attachments/${encodeURIComponent(table)}/${submissionId}`;
+export function submissionAttachmentUrl(table: string, submissionId: number, attachmentId?: number) {
+  const url = `/api/backend/submission-attachments/${encodeURIComponent(table)}/${submissionId}`;
+  return attachmentId === undefined ? url : `${url}/${attachmentId}`;
 }
 
 export function notificationMessage(item: Notification) {

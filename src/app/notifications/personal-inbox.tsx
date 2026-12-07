@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import { useEffect, useState, useCallback } from "react";
 import { api, notificationMessage, type NotificationList } from "@/lib/flask-api/client";
 import Link from "next/link";
@@ -65,7 +67,7 @@ export default function PersonalInbox({ embedded = false }: { embedded?: boolean
         />
       )}
       {error ? <p className="workspace-error" role="alert">{error}</p> : loading ? (
-        <p className="workspace-panel workspace-status">Loading notifications…</p>
+        <LoadingSkeleton variant="list" rows={4} label="Loading notifications" />
       ) : notifications.length === 0 ? (
         <p className="workspace-panel workspace-status">No notifications yet.</p>
       ) : (

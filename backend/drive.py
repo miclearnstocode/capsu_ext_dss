@@ -58,7 +58,7 @@ def child_folder(files, parent, name):
             ).execute()["id"]
 
 
-def upload_pdf(stream, filename, folders):
+def upload_pdfs(uploads, folders):
     folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID")
     if not folder_id:
         abort(503, "Attachment storage is unavailable.")
@@ -67,13 +67,14 @@ def upload_pdf(stream, filename, folders):
 
         files = drive_service().files()
         parent = drive_folder(files, folder_id, folders)
-        result = files.create(
-            body={"name": filename, "parents": [parent]},
-            media_body=MediaIoBaseUpload(stream, mimetype="application/pdf", resumable=True),
-            fields="id",
-            supportsAllDrives=True,
-        ).execute()
-        return REFERENCE_PREFIX + result["id"]
+        for stream, filename in uploads:
+            result = files.create(
+                body={"name": filename, "parents": [parent]},
+                media_body=MediaIoBaseUpload(stream, mimetype="application/pdf", resumable=True),
+                fields="id",
+                supportsAllDrives=True,
+            ).execute()
+            yield REFERENCE_PREFIX + result["id"]
     except Exception:
         current_app.logger.exception("Google Drive upload failed")
         abort(503, "Attachment storage is unavailable.")
@@ -115,6 +116,6 @@ def trash_pdf(reference):
             fileId=reference.removeprefix(REFERENCE_PREFIX),
             body={"trashed": True},
             supportsAllDrives=True,
-        ).execute()
+        ).execute(num_retries=2)
     except Exception:
         current_app.logger.exception("Google Drive attachment cleanup failed")

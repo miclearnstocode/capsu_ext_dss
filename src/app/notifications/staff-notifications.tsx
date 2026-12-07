@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import { useEffect, useState } from "react";
 import { api } from "@/lib/flask-api/client";
 import { SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
@@ -65,7 +67,7 @@ export default function StaffNotifications() {
           </label>
         </div>
         {noticeError && <p className="workspace-error" role="alert">{noticeError}</p>}
-        {noticeLoading && <p role="status">Loading notifications…</p>}
+        {noticeLoading && !notices && <LoadingSkeleton variant="table" rows={4} label="Loading staff notifications" />}
         {notices && (notices.items.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="table">
@@ -83,7 +85,7 @@ export default function StaffNotifications() {
             </table>
           </div>
         ) : <p className="text-sm text-slate-600">No matching staff notifications.</p>)}
-        {notices?.next_before && <button type="button" className="btn btn-outline btn-sm" disabled={noticeLoading} onClick={loadOlder}>Load older notifications</button>}
+        {notices?.next_before && <button type="button" className="btn btn-outline btn-sm" disabled={noticeLoading} onClick={loadOlder}>{noticeLoading ? "Loading…" : "Load older notifications"}</button>}
     </section>
   );
 }

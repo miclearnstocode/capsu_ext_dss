@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadingSkeleton } from "../components/loading-skeleton";
+
 import { useEffect, useState, type ReactNode } from "react";
 import { Download, Printer } from "lucide-react";
 import PageHeading from "../components/page-heading";
@@ -222,7 +224,7 @@ export default function ReportsPage() {
       </div>
 
       {setupError || reportError ? <p role="alert" className="workspace-error">{setupError || reportError}</p>
-        : loading ? <p className="workspace-panel workspace-status" role="status">Loading report…</p>
+        : loading ? <LoadingSkeleton variant="table" rows={6} label="Loading report" />
         : !report?.quarter || !table || !totals ? <p className="workspace-panel workspace-status">No reporting quarters are configured.</p>
         : (
           <section className="workspace-panel report-content" aria-labelledby="report-heading">
