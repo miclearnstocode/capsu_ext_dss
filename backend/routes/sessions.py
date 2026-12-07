@@ -92,6 +92,9 @@ def create_session(mode):
             user = cursor.fetchone()
             if not user or not verify_password(user["password_hash"], password):
                 abort(401, "Invalid email or password.")
+            cursor.execute("SELECT id FROM tbl_users WHERE id = %s AND is_enabled = 1 FOR UPDATE", (user["id"],))
+            if not cursor.fetchone():
+                abort(401, "Invalid email or password.")
             user_id = user["id"]
         previous = request.cookies.get(COOKIE)
         if previous:

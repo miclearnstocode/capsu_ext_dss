@@ -34,7 +34,7 @@ def authenticated(view):
             cursor.execute(
                 """SELECT u.id, u.email, u.role, u.campus_id FROM sessions s
                    JOIN tbl_users u ON u.id = s.user_id
-                   WHERE s.token_hash = %s AND s.expires_at > UTC_TIMESTAMP()""",
+                   WHERE s.token_hash = %s AND s.expires_at > UTC_TIMESTAMP() AND u.is_enabled = 1""",
                 (token_hash(token),),
             )
             g.user = cursor.fetchone()

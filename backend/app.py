@@ -14,7 +14,7 @@ if __name__ == "__main__" and not __package__:
 
 from backend import commands
 from backend.db import close_db
-from backend.routes import attachments, forms, lookups, notifications, profile, reports, sessions, submissions, training
+from backend.routes import admin_management, attachments, evaluators, forms, lookups, notifications, profile, reports, sessions, submissions, training
 
 
 class ISOJSONProvider(DefaultJSONProvider):
@@ -37,7 +37,7 @@ def create_app():
     app.register_error_handler(HTTPException, http_error)
     app.register_error_handler(pymysql.MySQLError, database_error)
 
-    for module in (sessions, profile, lookups, forms, training, attachments, notifications, reports, submissions):
+    for module in (sessions, profile, evaluators, admin_management, lookups, forms, training, attachments, notifications, reports, submissions):
         app.register_blueprint(module.blueprint)
 
     for command in (commands.init_db, commands.import_supabase, commands.purge_sessions, commands.purge_login_limits, commands.deliver_verification_emails):

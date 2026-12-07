@@ -4,14 +4,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Bell, ChartColumn, Database, FileText, House, LayoutGrid } from "lucide-react";
+import { Bell, ChartColumn, ClipboardCheck, Database, FileText, House, LayoutGrid, UsersRound } from "lucide-react";
 import { api, type NotificationList, type User } from "@/lib/flask-api/client";
 import { dashboardPath } from "@/lib/flask-api/role-routing";
 import styles from "./app-navigation.module.css";
 
 const links = [
   { label: "Submit documents", href: "/submissions", icon: LayoutGrid },
-  { label: "Verify documents", href: "/verify", icon: FileText },
+  { label: "Review submissions", href: "/verify", icon: FileText },
   { label: "View records", href: "/view", icon: Database },
   { label: "Training reports", href: "/reports", icon: ChartColumn },
   { label: "Notifications", href: "/notifications", icon: Bell },
@@ -25,10 +25,17 @@ export default function AppNavigation({ user, children }: { user: User; children
   const initial = user.email.charAt(0).toUpperCase() || "C";
   const isAdmin = user.role === "Admin";
   const dashboard = dashboardPath(user.role);
-  const navigation = [
-    { label: isAdmin ? "Admin dashboard" : "Dashboard", href: dashboard, icon: House },
-    ...links,
-  ];
+  const navigation = user.role === "Evaluator"
+    ? [
+        { label: "Evaluator dashboard", href: dashboard, icon: House },
+        { label: "Submissions", href: "/evaluator/submissions", icon: ClipboardCheck },
+        ...links.filter(({ href }) => href === "/verify" || href === "/notifications"),
+      ]
+    : [
+        { label: isAdmin ? "Admin dashboard" : "Dashboard", href: dashboard, icon: House },
+        ...links.filter(({ href }) => href !== "/submissions" || user.role === "Staff"),
+        ...(isAdmin ? [{ label: "Manage accounts", href: "/admin/evaluators", icon: UsersRound }] : []),
+      ];
 
   useEffect(() => {
     let active = true;
@@ -53,7 +60,7 @@ export default function AppNavigation({ user, children }: { user: User; children
         </Link>
         <nav className={styles.navigation} aria-label="Main navigation">
           {navigation.map(({ label, href, icon: Icon }) => {
-            const active = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+            const active = pathname === href || (href !== dashboard && pathname.startsWith(`${href}/`));
             const badge = href === "/notifications" && !active && unread > 0;
             return (
               <Link
@@ -74,7 +81,7 @@ export default function AppNavigation({ user, children }: { user: User; children
           {initial}
         </Link>
       </aside>
-      {(pathname === "/" || pathname === "/admin") ? children : <main className={`${styles.workspace} workspace-content`}>{children}</main>}
+      {pathname === "/" ? children : <main className={`${styles.workspace} workspace-content`}>{children}</main>}
     </div>
   );
 }

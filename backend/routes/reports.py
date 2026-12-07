@@ -7,7 +7,7 @@ from backend.routes.lookups import campus_column, quarter_options
 from backend.training import RATING_COLUMNS, duration_weight, positive_integer
 
 blueprint = Blueprint("reports", __name__)
-STATUSES = ("Pending", "Approved", "Rejected")
+STATUSES = ("Pending", "Hold", "Approved", "Rejected")
 MONITORING_COLUMNS = (
     "a1_rec_impl_programs", "a1_a", "a2_num_benef_serv", "a3_comm_rated_good_or_better",
     "a3_a_rated_timeliness_good_or_better", "a4_num_adopters_engaged", "a5_num_impact_assesment",

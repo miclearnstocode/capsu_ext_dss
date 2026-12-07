@@ -139,7 +139,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
       const path = `/submissions/${encodeURIComponent(table)}${editingId === null ? "" : `/${editingId}`}`;
       const body = new FormData();
       for (const [name, value] of Object.entries(values)) {
-        if (name === "attachment") continue;
+        if (name === "attachment" || (name === "quarter_id" && editingId !== null && value === EMPTY_VALUE)) continue;
         const text = String(value);
         body.append(name, name === "authors"
           ? text.split("\n").map((author) => author.trim()).filter(Boolean).join("\n")

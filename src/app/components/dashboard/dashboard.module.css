@@ -30,6 +30,7 @@
 }
 
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 21px; }
+.statusMetrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .metric {
   position: relative;
   isolation: isolate;

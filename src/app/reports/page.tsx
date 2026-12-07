@@ -67,11 +67,11 @@ function reportTable(report: TrainingReport, view: View): { headers: string[]; r
   ];
   if (view === "Monitoring") {
     return {
-      headers: ["Campus", "Submitted", "Pending", "Approved", "Rejected", "Supporting documents",
+      headers: ["Campus", "Submitted", "Pending", "Hold", "Approved", "Rejected", "Supporting documents",
         "Approval rate", ...monitoringFields.map(([, label]) => label)],
       rows: groups.map((group) => ({
         key: group.label,
-        cells: [group.label, group.submitted, group.pending, group.approved, group.rejected, group.supporting_documents,
+        cells: [group.label, group.submitted, group.pending, group.hold, group.approved, group.rejected, group.supporting_documents,
           percent(group.submitted ? group.approved / group.submitted * 100 : null),
           ...monitoringFields.map(([key]) => {
             const value = group.monitoring?.[key];
@@ -245,7 +245,7 @@ export default function ReportsPage() {
               {view === "Monitoring" && (
                 <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {([
-                    ["Submitted", totals.submitted], ["Pending", totals.pending], ["Approved", totals.approved],
+                    ["Submitted", totals.submitted], ["Pending", totals.pending], ["Hold", totals.hold], ["Approved", totals.approved],
                     ["Rejected", totals.rejected], ["Supporting documents", totals.supporting_documents],
                   ] as const).map(([label, value]) => (
                     <div key={label} className="rounded-xl bg-blue-50 p-3">

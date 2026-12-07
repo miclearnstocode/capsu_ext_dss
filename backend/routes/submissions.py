@@ -8,6 +8,7 @@ from werkzeug.utils import secure_filename
 from backend.auth import authenticated
 from backend.db import db
 from backend.drive import REFERENCE_PREFIX, trash_pdf, upload_pdf
+from backend.routes.lookups import campus_column, quarter_options
 
 
 blueprint = Blueprint("submissions", __name__)
@@ -172,8 +173,19 @@ EDITABLE_FIELDS = {
     table: {item["name"]: item for item in fields}
     for table, fields in TABLE_FIELDS.items()
 }
-DECISIONS = ("Pending", "Accepted", "Rejected")
+REVIEW_DECISIONS = ("Hold", "Accepted", "Rejected")
+DECISIONS = ("Pending", *REVIEW_DECISIONS)
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+ATTACHMENT_FORM_NAMES = {
+    "advisory_services": "Advisory",
+    "awards_recognitions": "Awards",
+    "extension_programs": "List of Extension Program",
+    "extension_projects": "Linkages",
+    "extension_publications": "IEC Materials",
+    "faculty_involvement": "Faculty Involvement",
+    "seminars_attended": "Training & Seminars",
+    "trainings": "Training Final",
+}
 
 
 def get_table(table_name):
@@ -270,9 +282,11 @@ def clean_payload(data, table_name, *, require_fields):
 def validate_quarter(cursor, quarter_id):
     if quarter_id is None:
         abort(400, "Choose a reporting quarter.")
-    cursor.execute("SELECT id FROM quarter WHERE id = %s", (quarter_id,))
-    if cursor.fetchone() is None:
+    cursor.execute("SELECT * FROM quarter WHERE id = %s", (quarter_id,))
+    quarter = cursor.fetchone()
+    if quarter is None:
         abort(400, "Choose a valid reporting quarter.")
+    return quarter
 
 
 def submission_payload():
@@ -290,22 +304,29 @@ def validate_attachment_support(table_name, upload):
         abort(400, "Attachments are not supported for this submission table.")
 
 
-def save_attachment(upload):
-    if upload is None or not upload.filename:
-        return None
+def save_attachment(cursor, upload, table_name, submission_id, quarter):
     filename = secure_filename(upload.filename)
     if not filename.lower().endswith(".pdf") or upload.stream.read(5) != b"%PDF-":
         abort(400, "Choose a valid PDF attachment.")
     if upload.stream.seek(0, 2) > MAX_ATTACHMENT_BYTES:
         abort(413, "Attachment must be 20 MB or smaller.")
     upload.stream.seek(0)
-    return upload_pdf(upload.stream, f"{filename[:-4][:176]}.pdf")
+    column = campus_column(cursor)
+    cursor.execute(f"SELECT {column} AS campus FROM campus WHERE id = %s", (g.user["campus_id"],))
+    campus = cursor.fetchone()
+    if not campus:
+        abort(400, "Your account needs a campus assignment before you can upload an attachment.")
+    label = quarter["name"] if "name" in quarter else f'Q{quarter["quarter"]} {quarter["year"]}'
+    folders = (campus["campus"], label, ATTACHMENT_FORM_NAMES[table_name])
+    return upload_pdf(upload.stream, f"{submission_id} - {filename[:-4][:176]}.pdf", folders)
 
 
 def submission_rows(cursor, table_name, status):
     filters = []
     values = []
-    if g.user["role"] != "Admin":
+    if g.user["role"] == "Evaluator":
+        filters.append("user_id IN (SELECT id FROM tbl_users WHERE role = 'Staff')")
+    elif g.user["role"] != "Admin":
         filters.append("user_id = %s")
         values.append(g.user["id"])
     if status:
@@ -352,6 +373,45 @@ def submission_quarters():
     ])
 
 
+def submission_status_counts(quarter):
+    with db().cursor() as cursor:
+        quarters = quarter_options(cursor)
+        quarter_ids = {str(item["id"]): item["id"] for item in quarters}
+        clause, parameters = "", ()
+        if quarter == "unassigned":
+            clause = " AND s.quarter_id IS NULL"
+        elif quarter:
+            if quarter not in quarter_ids:
+                abort(400, "Choose a valid reporting quarter.")
+            clause, parameters = " AND s.quarter_id = %s", (quarter_ids[quarter],)
+
+        forms = []
+        for table in TABLE_FIELDS:
+            cursor.execute(
+                f"""SELECT s.decision_status, COUNT(*) AS total
+                    FROM `{table}` s JOIN tbl_users u ON u.id = s.user_id
+                    WHERE u.role = 'Staff'{clause}
+                    GROUP BY s.decision_status""",
+                parameters,
+            )
+            counts = dict.fromkeys(DECISIONS, 0)
+            counts.update({row["decision_status"]: row["total"] for row in cursor.fetchall()})
+            forms.append({"form": table, "counts": counts})
+    return quarters, forms
+
+
+@blueprint.get("/submissions/review-queue")
+@authenticated
+def review_queue():
+    if g.user["role"] != "Evaluator":
+        abort(403, "Only evaluators can view the review queue.")
+    quarters, forms = submission_status_counts(request.args.get("quarter", ""))
+    return jsonify(
+        quarters=quarters,
+        forms=[form for form in forms if any(form["counts"].values())],
+    )
+
+
 @blueprint.get("/submissions")
 @authenticated
 def all_submissions():
@@ -375,6 +435,8 @@ def all_submissions():
 @blueprint.get("/submissions/<table_name>")
 @authenticated
 def table_submissions(table_name):
+    if g.user["role"] != "Staff":
+        abort(403, "Only Staff users can access submission forms.")
     get_table(table_name)
     status = request.args.get("decision_status")
     with db().cursor() as cursor:
@@ -396,11 +458,7 @@ def create_submission(table_name):
     attachment_path = None
     try:
         with connection.cursor() as cursor:
-            validate_quarter(cursor, payload["quarter_id"])
-            attachment_path = save_attachment(upload)
-            if attachment_path is not None:
-                columns.append("drive_view_url")
-                values.append(attachment_path)
+            quarter = validate_quarter(cursor, payload["quarter_id"])
             names = ", ".join(f"`{column}`" for column in columns)
             placeholders = ", ".join(["%s"] * len(columns))
             cursor.execute(
@@ -408,10 +466,16 @@ def create_submission(table_name):
                 values,
             )
             submission_id = cursor.lastrowid
+            if upload is not None:
+                attachment_path = save_attachment(cursor, upload, table_name, submission_id, quarter)
+                cursor.execute(
+                    f"UPDATE `{table_name}` SET drive_view_url = %s WHERE submission_id = %s",
+                    (attachment_path, submission_id),
+                )
             cursor.execute(
                 """INSERT INTO submission_notifications
                        (submission_type, submission_id, status, notified_to)
-                   SELECT %s, %s, 'Pending', id FROM tbl_users WHERE role = 'Admin'""",
+                   SELECT %s, %s, 'Pending', id FROM tbl_users WHERE role = 'Evaluator' AND is_enabled = 1""",
                 (table_name, submission_id),
             )
         connection.commit()
@@ -451,11 +515,16 @@ def update_submission(table_name, submission_id):
                 abort(403)
             if row["decision_status"] != "Pending":
                 abort(409, "Only Pending submissions can be edited.")
-            if "quarter_id" in payload or row["quarter_id"] is None:
-                validate_quarter(cursor, payload.get("quarter_id"))
-            attachment_path = save_attachment(upload)
-            if attachment_path is not None:
-                previous_attachment = row.get("drive_view_url")
+            quarter_id = payload.get("quarter_id", row["quarter_id"])
+            previous_reference = row.get("drive_view_url")
+            if ("quarter_id" in payload and quarter_id != row["quarter_id"] and upload is None
+                    and previous_reference and previous_reference.startswith(REFERENCE_PREFIX)):
+                abort(400, "Upload a replacement PDF when changing the quarter for this attachment.")
+            if "quarter_id" in payload or upload is not None:
+                quarter = validate_quarter(cursor, quarter_id)
+            if upload is not None:
+                attachment_path = save_attachment(cursor, upload, table_name, submission_id, quarter)
+                previous_attachment = previous_reference
                 payload["drive_view_url"] = attachment_path
             assignments = ", ".join(f"`{column}` = %s" for column in payload)
             cursor.execute(
@@ -512,66 +581,55 @@ def delete_submission(table_name, submission_id):
 @authenticated
 def review_submission(table_name, submission_id):
     get_table(table_name)
-    if g.user["role"] != "Admin":
-        abort(403, "Only Admin users can review submissions.")
+    if g.user["role"] != "Evaluator":
+        abort(403, "Only evaluators can decide submissions.")
 
     data = request.get_json(silent=True)
     decision = data.get("decision") if isinstance(data, dict) else None
-    remarks = data.get("remarks", "") if isinstance(data, dict) else ""
-    if decision not in ("Accepted", "Rejected"):
-        abort(400, "Choose Accept or Reject.")
-    if remarks is None:
-        remarks = ""
-    if not isinstance(remarks, str) or len(remarks.strip()) > 2000:
+    remarks = data.get("remarks") if isinstance(data, dict) else None
+    if decision not in REVIEW_DECISIONS:
+        abort(400, "Choose Hold, Accept, or Reject.")
+    if remarks is not None and (not isinstance(remarks, str) or len(remarks.strip()) > 2000):
         abort(400, "Remarks must be 2,000 characters or fewer.")
-    remarks = remarks.strip() or None
+    remarks = (remarks or "").strip() or None
+    if decision in ("Hold", "Rejected") and not remarks:
+        abort(400, "Enter a reason before holding or rejecting this submission.")
 
     connection = db()
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT submission_id, user_id, decision_status FROM `{table_name}` "
-            "WHERE submission_id = %s FOR UPDATE",
+            f"""SELECT s.user_id, s.decision_status
+                FROM `{table_name}` s
+                JOIN tbl_users owner ON owner.id = s.user_id AND owner.role = 'Staff'
+                WHERE s.submission_id = %s FOR UPDATE""",
             (submission_id,),
         )
         submission = cursor.fetchone()
         if not submission:
-            abort(404, "Submission not found.")
-
+            abort(404, "Staff submission not found.")
         cursor.execute(
-            """INSERT INTO submission_reviews
-                   (submission_type, submission_id, admin_id, decision, remarks)
-               VALUES (%s, %s, %s, %s, %s)
-               ON DUPLICATE KEY UPDATE decision = VALUES(decision), remarks = VALUES(remarks)""",
-            (table_name, submission_id, g.user["id"], decision, remarks),
+            """SELECT COALESCE(NULLIF(CONCAT_WS(' ', NULLIF(TRIM(first_name), ''),
+                       NULLIF(TRIM(last_name), '')), ''), email) AS name
+               FROM tbl_users WHERE id = %s""",
+            (g.user["id"],),
         )
-        cursor.execute("SELECT COUNT(*) AS total FROM tbl_users WHERE role = 'Admin'")
-        admin_count = cursor.fetchone()["total"]
-        cursor.execute(
-            """SELECT
-                   COALESCE(SUM(r.decision = 'Rejected'), 0) AS rejected_count,
-                   COALESCE(SUM(r.decision = 'Accepted'), 0) AS accepted_count
-               FROM submission_reviews r
-               JOIN tbl_users u ON u.id = r.admin_id AND u.role = 'Admin'
-               WHERE r.submission_type = %s AND r.submission_id = %s""",
-            (table_name, submission_id),
-        )
-        counts = cursor.fetchone()
-        if counts["rejected_count"]:
-            status = "Rejected"
-        elif admin_count == 2 and counts["accepted_count"] == 2:
-            status = "Accepted"
-        else:
-            status = "Pending"
+        name = cursor.fetchone()["name"]
+        previous = submission["decision_status"]
         cursor.execute(
             f"UPDATE `{table_name}` SET decision_status = %s WHERE submission_id = %s",
-            (status, submission_id),
+            (decision, submission_id),
         )
-        if submission["decision_status"] != status:
-            cursor.execute(
-                """INSERT INTO submission_notifications
-                       (submission_type, submission_id, status, reason, notified_to)
-                   VALUES (%s, %s, %s, %s, %s)""",
-                (table_name, submission_id, status, remarks, submission["user_id"]),
-            )
+        cursor.execute(
+            """INSERT INTO evaluator_decision_log
+               (evaluator_id, evaluator_name, submission_type, submission_id, previous_status, decision, remarks)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (str(g.user["id"]), name, table_name, submission_id, previous, decision, remarks),
+        )
+        cursor.execute(
+            """INSERT INTO submission_notifications
+               (submission_type, submission_id, status, reason, notified_to)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (table_name, submission_id, decision, remarks, submission["user_id"]),
+        )
     connection.commit()
-    return jsonify(decision_status=status), 200
+    return jsonify(decision_status=decision), 200

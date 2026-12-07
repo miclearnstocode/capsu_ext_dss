@@ -20,7 +20,7 @@ def notifications():
             return "", 204
         limit = request.args.get("limit", type=int)
         cursor.execute(
-            """SELECT id, status, reason, created_at, read_by_user,
+            """SELECT id, submission_id, status, reason, created_at, read_by_user,
                       submission_type AS form, '' AS campus
                FROM submission_notifications WHERE notified_to = %s
                ORDER BY created_at DESC, id DESC""" + (" LIMIT %s" if limit is not None else ""),

@@ -10,6 +10,9 @@ export default function PasswordInput({
   onValueChange,
   invalid,
   describedBy,
+  minLength,
+  maxLength,
+  visibilityLabel = "password",
   placeholder = "Enter your password",
 }: {
   className: string;
@@ -18,6 +21,9 @@ export default function PasswordInput({
   onValueChange?: (value: string) => void;
   invalid?: boolean;
   describedBy?: string;
+  minLength?: number;
+  maxLength?: number;
+  visibilityLabel?: string;
   placeholder?: string;
 }) {
   const [visible, setVisible] = useState(false);
@@ -36,11 +42,13 @@ export default function PasswordInput({
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         placeholder={placeholder}
+        minLength={minLength}
+        maxLength={maxLength}
         required
       />
       <button
         type="button"
-        aria-label={visible ? "Hide password" : "Show password"}
+        aria-label={`${visible ? "Hide" : "Show"} ${visibilityLabel}`}
         aria-controls={name}
         onClick={() => setVisible((current) => !current)}
         className="absolute inset-y-1 right-1 grid w-10 cursor-pointer place-items-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-700"

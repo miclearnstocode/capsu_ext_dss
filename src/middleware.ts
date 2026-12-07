@@ -34,10 +34,16 @@ export async function middleware(request: NextRequest) {
     }
     if (response.ok) {
       const adminPage = pathname === "/admin" || pathname.startsWith("/admin/");
-      if (publicAuthPage || pathname === "/" || adminPage) {
+      const submissionPage = pathname === "/submissions" || pathname.startsWith("/submissions/");
+      if (publicAuthPage || pathname === "/" || adminPage || submissionPage) {
         const { role }: User = await response.json();
         const destination = dashboardPath(role);
-        if (publicAuthPage || (pathname === "/" && destination === "/admin") || (adminPage && role !== "Admin")) {
+        if (
+          publicAuthPage ||
+          (pathname === "/" && destination !== "/") ||
+          (adminPage && role !== "Admin") ||
+          (submissionPage && role !== "Staff")
+        ) {
           return NextResponse.redirect(new URL(destination, request.url));
         }
       }

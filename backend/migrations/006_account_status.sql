@@ -1,0 +1,2 @@
+ALTER TABLE tbl_users
+  ADD COLUMN is_enabled TINYINT(1) NOT NULL DEFAULT 1;

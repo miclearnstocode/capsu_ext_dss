@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   async rewrites() {
     return [
+      { source: "/api/backend/admin-management/:path*", destination: `${backendUrl}/admin-management/:path*` },
+      { source: "/api/backend/evaluators/:path*", destination: `${backendUrl}/evaluators/:path*` },
       { source: "/api/backend/profile", destination: `${backendUrl}/profile` },
       { source: "/api/backend/session", destination: `${backendUrl}/session` },
       { source: "/api/backend/submission-tables", destination: `${backendUrl}/submission-tables` },

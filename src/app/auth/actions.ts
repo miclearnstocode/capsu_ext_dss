@@ -50,7 +50,7 @@ async function authenticate(mode: "login" | "signup", formData: FormData) {
     );
   }
   const { token } = await response.json();
-  let destination: "/account" | "/admin" | "/" = "/account";
+  let destination: "/account" | ReturnType<typeof dashboardPath> = "/account";
   if (mode === "login") {
     const user = await getSessionUser(token).catch(() => null);
     if (!user) redirectWithError("/login", "Unable to verify your sign-in. Please try again.");

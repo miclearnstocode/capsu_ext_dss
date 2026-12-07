@@ -16,6 +16,7 @@ export type SurveySummary = {
 export type ReportTotals = {
   submitted: number;
   pending: number;
+  hold: number;
   approved: number;
   rejected: number;
   supporting_documents: number;

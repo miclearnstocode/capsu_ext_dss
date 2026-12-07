@@ -1,10 +1,15 @@
 import os
+from hashlib import sha256
 from io import BytesIO
 
 from flask import abort, current_app
 
 
+from backend.db import db
+
+
 REFERENCE_PREFIX = "gdrive:"
+FOLDER_MIME = "application/vnd.google-apps.folder"
 
 
 def drive_service():
@@ -17,15 +22,53 @@ def drive_service():
     return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
-def upload_pdf(stream, filename):
+def drive_folder(files, root, names):
+    lock = "capsu-drive-" + sha256(root.encode()).hexdigest()[:48]
+    with db().cursor() as cursor:
+        cursor.execute("SELECT GET_LOCK(%s, 30) AS acquired", (lock,))
+        if cursor.fetchone()["acquired"] != 1:
+            raise RuntimeError("Drive folder lookup timed out")
+        try:
+            for name in names:
+                root = child_folder(files, root, name)
+            return root
+        finally:
+            cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
+
+
+def child_folder(files, parent, name):
+    escaped_name = name.replace("\\", "\\\\").replace("'", "\\'")
+    query = (
+        f"'{parent}' in parents and name = '{escaped_name}' "
+        f"and mimeType = '{FOLDER_MIME}' and trashed = false"
+    )
+    token = None
+    while True:
+        result = files.list(
+            q=query, fields="nextPageToken,files(id)", pageToken=token,
+            orderBy="createdTime", supportsAllDrives=True, includeItemsFromAllDrives=True,
+        ).execute()
+        if result["files"]:
+            return result["files"][0]["id"]
+        token = result.get("nextPageToken")
+        if not token:
+            return files.create(
+                body={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
+                fields="id", supportsAllDrives=True,
+            ).execute()["id"]
+
+
+def upload_pdf(stream, filename, folders):
     folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID")
     if not folder_id:
         abort(503, "Attachment storage is unavailable.")
     try:
         from googleapiclient.http import MediaIoBaseUpload
 
-        result = drive_service().files().create(
-            body={"name": filename, "parents": [folder_id]},
+        files = drive_service().files()
+        parent = drive_folder(files, folder_id, folders)
+        result = files.create(
+            body={"name": filename, "parents": [parent]},
             media_body=MediaIoBaseUpload(stream, mimetype="application/pdf", resumable=True),
             fields="id",
             supportsAllDrives=True,

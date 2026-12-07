@@ -47,7 +47,12 @@ def submission_attachment(table_name, submission_id):
         submission = cursor.fetchone()
     if not submission:
         abort(404)
-    if g.user["role"] != "Admin" and submission["user_id"] != g.user["id"]:
+    if g.user["role"] == "Evaluator":
+        with db().cursor() as cursor:
+            cursor.execute("SELECT 1 FROM tbl_users WHERE id = %s AND role = 'Staff'", (submission["user_id"],))
+            if not cursor.fetchone():
+                abort(403)
+    elif g.user["role"] != "Admin" and submission["user_id"] != g.user["id"]:
         abort(403)
 
     stored_path = submission["drive_view_url"]

@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import PageHeading from "../components/page-heading";
 import { api, submissionAttachmentUrl, type User } from "@/lib/flask-api/client";
 import { SUBMISSION_TABLE_LABELS } from "./table-labels";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-select";
 
 type SubmissionTable = { name: string };
+const statuses = ["Pending", "Hold", "Accepted", "Rejected"] as const;
+type Status = (typeof statuses)[number];
+
 type Submission = Record<string, string | number | boolean | null> & {
   submission_type: string;
   submission_id: number;
-  decision_status: "Pending" | "Accepted" | "Rejected";
+  decision_status: Status;
 };
 
 function display(value: unknown) {
@@ -40,64 +44,63 @@ function tableLabel(name: string) {
   return SUBMISSION_TABLE_LABELS.find((table) => table.name === name)?.label ?? name;
 }
 
-export default function ReviewWorkspace() {
+export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: string; initialQuarter?: string }) {
   const [tables, setTables] = useState<SubmissionTable[]>([]);
   const [rows, setRows] = useState<Submission[]>([]);
   const [quarters, setQuarters] = useState<SubmissionQuarter[]>([]);
-  const [quarterFilter, setQuarterFilter] = useState("");
+  const [quarterFilter, setQuarterFilter] = useState(initialQuarter);
   const [user, setUser] = useState<User | null>(null);
   const [tableFilter, setTableFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<Status | "">("");
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
 
-  const refresh = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (tableFilter) params.set("table", tableFilter);
-    if (statusFilter) params.set("decision_status", statusFilter);
-    const suffix = params.size ? `?${params.toString()}` : "";
-    const [availableTables, currentUser, submissions, quarterOptions] = await Promise.all([
-      api<SubmissionTable[]>("/submission-tables"),
-      api<User>("/session"),
-      api<Submission[]>(`/submissions${suffix}`),
-      api<SubmissionQuarter[]>("/submission-quarters"),
-    ]);
-    setTables(availableTables);
-    setUser(currentUser);
-    setRows(submissions);
-    setQuarters(quarterOptions);
-  }, [statusFilter, tableFilter]);
-
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     setLoading(true);
     setError("");
-    refresh()
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Unable to load submissions.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [refresh]);
+    const path = form ? `/submissions?table=${encodeURIComponent(form)}` : "/submissions";
+    Promise.all([
+      form ? [{ name: form }] : api<SubmissionTable[]>("/submission-tables", options),
+      api<User>("/session", options),
+      api<Submission[]>(path, options),
+      api<SubmissionQuarter[]>("/submission-quarters", options),
+    ]).then(([availableTables, currentUser, submissions, quarterOptions]) => {
+      if (controller.signal.aborted) return;
+      setTables(availableTables);
+      setUser(currentUser);
+      setRows(submissions);
+      setQuarters(quarterOptions);
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Unable to load submissions.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [form]);
 
-  async function review(row: Submission, decision: "Accepted" | "Rejected") {
+  async function review(row: Submission, decision: Exclude<Submission["decision_status"], "Pending">) {
     const key = rowKey(row);
+    const message = (remarks[key] ?? "").trim();
+    if (decision !== "Accepted" && !message) return;
     setBusy(`${key}:${decision}`);
     setError("");
     setNotice("");
     try {
-      await api(`/submissions/${encodeURIComponent(row.submission_type)}/${row.submission_id}/review`, {
+      const result = await api<{ decision_status: Submission["decision_status"] }>(`/submissions/${encodeURIComponent(row.submission_type)}/${row.submission_id}/review`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ decision, remarks: remarks[key] ?? "" }),
+        body: JSON.stringify({ decision, remarks: message }),
       });
-      await refresh();
-      setNotice(`Submission ${row.submission_id} in ${row.submission_type} marked ${decision}.`);
+      setRows((current) => current.map((item) =>
+        rowKey(item) === key ? { ...item, decision_status: result.decision_status } : item
+      ));
+      setRemarks((current) => ({ ...current, [key]: "" }));
+      setNotice(`Submission #${row.submission_id} is ${result.decision_status}. The staff member was notified.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save review.");
     } finally {
@@ -105,53 +108,100 @@ export default function ReviewWorkspace() {
     }
   }
 
-  const visibleRows = quarterFilter ? rows.filter((row) => String(row.quarter_id) === quarterFilter) : rows;
+  const quarterRows = rows.filter((row) =>
+    !quarterFilter || (quarterFilter === "unassigned" ? row.quarter_id == null : String(row.quarter_id) === quarterFilter)
+  );
+  const countsByForm = new Map<string, Record<Status, number>>(
+    tables.map(({ name }) => [name, { Pending: 0, Hold: 0, Accepted: 0, Rejected: 0 }])
+  );
+  const totals: Record<Status, number> = { Pending: 0, Hold: 0, Accepted: 0, Rejected: 0 };
+  for (const row of quarterRows) {
+    const counts = countsByForm.get(row.submission_type);
+    if (counts) counts[row.decision_status] += 1;
+    totals[row.decision_status] += 1;
+  }
+  const visibleRows = quarterRows.filter((row) =>
+    (!tableFilter || row.submission_type === tableFilter) &&
+    (!statusFilter || row.decision_status === statusFilter)
+  );
 
   return (
     <div>
+      {form && (
+        <Link className="mb-3 inline-block text-sm font-semibold text-blue-700 hover:underline" href={quarterFilter ? `/evaluator/submissions?quarter=${encodeURIComponent(quarterFilter)}` : "/evaluator/submissions"}>
+          Back to Submissions
+        </Link>
+      )}
       <PageHeading
-        title={user?.role === "Admin" ? "Review Submissions" : "My Submissions"}
-        description={user?.role === "Admin"
-          ? "Review entries across all submission tables. The status updates from both admins' decisions."
-          : "View your submissions and their current decision status."}
+        title={form ? tableLabel(form) : user?.role === "Staff" ? "My Submissions" : "Review Submissions"}
+        description={form
+          ? "Review staff submissions and record a decision."
+          : user?.role === "Admin" || user?.role === "Evaluator"
+            ? "View staff submissions and their current decisions."
+            : "View your submissions and their current decision status."}
       />
       {error ? <p className="workspace-error mb-4" role="alert">{error}</p> : null}
       {notice ? <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p> : null}
 
       <div className="workspace-panel mb-4 flex flex-wrap gap-3 p-4">
-        <label className="min-w-52 flex-1 text-sm font-medium">
-          Table
-          <select
-            value={tableFilter}
-            onChange={(event) => setTableFilter(event.target.value)}
-            className="select select-bordered mt-1 block w-full"
-          >
-            <option value="">All tables</option>
-            {tables.map(({ name }) => <option key={name} value={name}>{tableLabel(name)}</option>)}
-          </select>
-        </label>
+        {!form && (
+          <label className="min-w-52 flex-1 text-sm font-medium">
+            Table
+            <select
+              value={tableFilter}
+              onChange={(event) => setTableFilter(event.target.value)}
+              className="select select-bordered mt-1 block w-full"
+            >
+              <option value="">All tables</option>
+              {tables.map(({ name }) => <option key={name} value={name}>{tableLabel(name)}</option>)}
+            </select>
+          </label>
+        )}
         <label className="min-w-44 text-sm font-medium">
-          decision_status
+          Status
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) => setStatusFilter(event.target.value as Status | "")}
             className="select select-bordered mt-1 block w-full"
           >
             <option value="">All statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Accepted">Accepted</option>
-            <option value="Rejected">Rejected</option>
+            {statuses.map((status) => <option key={status} value={status}>{status}</option>)}
           </select>
-        </label>
-        <label className="grid min-w-44 gap-1 text-sm font-medium">
-          Quarter
-          <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} />
         </label>
       </div>
 
-      {loading ? <p className="workspace-panel workspace-status">Loading submissions…</p> : visibleRows.length === 0 ? (
-        <p className="workspace-panel p-5 text-sm text-slate-600">No submissions match these filters.</p>
-      ) : (
+      {!loading && user && (
+        <section className="workspace-panel mb-4 space-y-4 p-4 sm:p-5" aria-labelledby="submission-status-heading">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="submission-status-heading" className="text-lg font-semibold">Submission status</h2>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              Quarter
+              <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} includeUnassigned />
+            </label>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr><th scope="col">Form</th>{statuses.map((status) => <th key={status} scope="col">{status}</th>)}<th scope="col">Total</th></tr>
+              </thead>
+              <tbody>
+                {[...countsByForm].map(([form, counts]) => (
+                  <tr key={form}>
+                    <th scope="row">{tableLabel(form)}</th>
+                    {statuses.map((status) => <td key={status}>{counts[status]}</td>)}
+                    <td>{statuses.reduce((total, status) => total + counts[status], 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr><th scope="row">All forms</th>{statuses.map((status) => <td key={status}>{totals[status]}</td>)}<td>{quarterRows.length}</td></tr>
+              </tfoot>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {loading ? <p className="workspace-panel workspace-status">Loading submissions…</p> : visibleRows.length > 0 ? (
         <div className="grid gap-4">
           {visibleRows.map((row) => {
             const key = rowKey(row);
@@ -159,9 +209,9 @@ export default function ReviewWorkspace() {
               <article key={key} className="workspace-panel overflow-hidden p-4 sm:p-5">
                 <header className="mb-4 flex flex-wrap items-center gap-2">
                   <h2 className="font-semibold">{tableLabel(row.submission_type)}</h2>
-                  <span className="workspace-chip">submission_id: {row.submission_id}</span>
-                  <span className={`workspace-chip ${row.decision_status === "Rejected" ? "text-red-700" : row.decision_status === "Accepted" ? "text-emerald-700" : ""}`}>
-                    decision_status: {row.decision_status}
+                  <span className="workspace-chip">Submission #{row.submission_id}</span>
+                  <span className={`workspace-chip ${row.decision_status === "Rejected" ? "text-red-700" : row.decision_status === "Accepted" ? "text-emerald-700" : row.decision_status === "Hold" ? "text-amber-800" : ""}`}>
+                    {row.decision_status}
                   </span>
                 </header>
                 <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -193,18 +243,29 @@ export default function ReviewWorkspace() {
                     </div>
                   ) : null}
                 </dl>
-                {user?.role === "Admin" ? (
+                {form && user?.role === "Evaluator" ? (
                   <div className="mt-4 border-t border-slate-200 pt-4">
                     <label className="block text-sm font-medium text-slate-800">
-                      Optional remarks
+                      Message to staff
                       <textarea
                         value={remarks[key] ?? ""}
+                        aria-describedby={`message-help-${key}`}
+                        disabled={busy !== ""}
                         maxLength={2000}
                         onChange={(event) => setRemarks((current) => ({ ...current, [key]: event.target.value }))}
                         className="textarea textarea-bordered mt-1 min-h-20 w-full"
                       />
                     </label>
+                    <p id={`message-help-${key}`} className="mt-1 text-xs text-slate-600">A reason is required to Hold or Reject. The submitting staff member will see this message in Notifications.</p>
                     <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-warning btn-outline btn-sm"
+                        disabled={busy !== "" || !remarks[key]?.trim()}
+                        onClick={() => review(row, "Hold")}
+                      >
+                        {busy === `${key}:Hold` ? "Saving…" : "Hold"}
+                      </button>
                       <button
                         type="button"
                         className="btn btn-success btn-sm"
@@ -216,7 +277,7 @@ export default function ReviewWorkspace() {
                       <button
                         type="button"
                         className="btn btn-error btn-outline btn-sm"
-                        disabled={busy !== ""}
+                        disabled={busy !== "" || !remarks[key]?.trim()}
                         onClick={() => review(row, "Rejected")}
                       >
                         {busy === `${key}:Rejected` ? "Saving…" : "Reject"}
@@ -228,7 +289,7 @@ export default function ReviewWorkspace() {
             );
           })}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

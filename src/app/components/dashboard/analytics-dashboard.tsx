@@ -11,6 +11,7 @@ import styles from "./dashboard.module.css";
 const tiles = [
   ["Submitted trainings", FileText, "submitted"],
   ["Pending review", Clock3, "pending"],
+  ["On hold", Clock3, "hold"],
   ["Approved trainings", Check, "approved"],
   ["Rejected trainings", X, "rejected"],
   ["Training days", CalendarDays, "training_days"],
@@ -22,7 +23,7 @@ const tiles = [
   ["Supporting documents", Database, "supporting_documents"],
 ] as const;
 const tones = [["#dce9ff", "#196bfa"], ["#ffebd7", "#a75209"], ["#ddf7e5", "#147845"], ["#ecddfc", "#7631c1"], ["#dcf4f5", "#087883"]] as const;
-const statuses = [["Pending", "pending", "#f9a94e"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
+const statuses = [["Pending", "pending", "#f9a94e"], ["Hold", "hold", "#3b82f6"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
 const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function valueOf(totals: ReportTotals, key: typeof tiles[number][2]) {
@@ -30,33 +31,41 @@ function valueOf(totals: ReportTotals, key: typeof tiles[number][2]) {
   return typeof value === "number" ? value : value.average;
 }
 
-export default function AnalyticsDashboard({ admin = false }: { admin?: boolean }) {
+export default function AnalyticsDashboard({ admin = false, loadingShell = false }: {
+  admin?: boolean;
+  loadingShell?: boolean;
+}) {
   const [quarters, setQuarters] = useState<QuarterOption[]>([]);
   const [selected, setSelected] = useState("");
-  const [report, setReport] = useState<TrainingReport | null>(null);
-  const [status, setStatus] = useState("Loading training metrics…");
+  const [quarterStatus, setQuarterStatus] = useState("Loading reporting quarters…");
+  const [result, setResult] = useState<{ quarter: string; report: TrainingReport | null; status: string } | null>(null);
   useEffect(() => {
+    if (loadingShell) return;
     const controller = new AbortController();
     api<QuarterOption[]>("/quarters", { signal: controller.signal }).then((items) => {
       if (controller.signal.aborted) return;
       setQuarters(items);
       if (items.length) setSelected(String(items[0].id));
-      else setStatus("No reporting quarters are configured.");
-    }).catch((error) => { if (!controller.signal.aborted) setStatus(error.message); });
+      else setQuarterStatus("No reporting quarters are configured.");
+    }).catch((error) => { if (!controller.signal.aborted) setQuarterStatus(error.message); });
     return () => controller.abort();
-  }, []);
+  }, [loadingShell]);
   useEffect(() => {
-    if (!selected) return;
+    if (loadingShell || !selected) return;
     const controller = new AbortController();
     api<TrainingReport>(`/reports?quarter=${encodeURIComponent(selected)}&summary=1`, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
-        setReport(data);
-        setStatus(data.scope);
-      }).catch((error) => { if (!controller.signal.aborted) setStatus(error.message); });
+        setResult({ quarter: selected, report: data, status: data.scope });
+      }).catch((error) => {
+        if (!controller.signal.aborted) setResult({ quarter: selected, report: null, status: error.message });
+      });
     return () => controller.abort();
-  }, [selected]);
+  }, [loadingShell, selected]);
 
+  const current = result?.quarter === selected ? result : null;
+  const report = current?.report ?? null;
+  const status = selected ? current?.status ?? "Loading training metrics…" : quarterStatus;
   const history = report?.history ?? [];
   const max = Math.max(4, Math.ceil(Math.max(0, ...history.map(({ approved }) => approved)) / 4) * 4);
   const total = report?.totals.submitted ?? 0;
@@ -66,8 +75,9 @@ export default function AnalyticsDashboard({ admin = false }: { admin?: boolean 
     if (total && report) offset += report.totals[key] / total * 100;
     return `${color} ${start}% ${offset}%`;
   });
+  const Container = admin ? "section" : "main";
   return (
-    <main className={styles.main}>
+    <Container className={styles.main}>
       <header className={styles.header}>
         <div>
           <h1>{admin ? "Admin Dashboard" : "Dashboard"}</h1>
@@ -75,12 +85,11 @@ export default function AnalyticsDashboard({ admin = false }: { admin?: boolean 
         </div>
         <div className={styles.dateFilter}>
           <CalendarDays aria-hidden="true" />
-          <select aria-label="Reporting quarter" value={selected} onChange={(event) => {
-            setReport(null);
-            setStatus("Loading training metrics…");
+          <select aria-label="Reporting quarter" value={selected} disabled={!quarters.length} onChange={(event) => {
+            setResult(null);
             setSelected(event.target.value);
           }}>
-            {!quarters.length && <option value="">No quarters</option>}
+            {!quarters.length && <option value="">{quarterStatus.startsWith("Loading") ? "Loading…" : "No quarters"}</option>}
             {quarters.map((quarter) => <option key={quarter.id} value={quarter.id}>{quarterOptionLabel(quarter)}</option>)}
           </select>
         </div>
@@ -118,13 +127,13 @@ export default function AnalyticsDashboard({ admin = false }: { admin?: boolean 
                 <div className={styles.xAxis}>{history.map((item) => <span key={quarterOptionLabel(item)}>{quarterOptionLabel(item)}</span>)}</div>
               </div>
             </div>
-          ) : <p className="mt-4 text-sm text-slate-600">{history.length === 1 ? `${history[0].approved} approved in ${quarterOptionLabel(history[0])}.` : "No trend data available."}</p>}
+          ) : <p className="mt-4 text-sm text-slate-600">{history.length === 1 ? `${history[0].approved} approved in ${quarterOptionLabel(history[0])}.` : report ? "No trend data available." : "—"}</p>}
         </article>
         <article className={`${styles.chartCard} ${styles.distributionCard}`}>
           <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Submission statuses</h2></header>
           <div className={styles.distribution}>
             <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#e7edf9" }}>
-              <div><span>Total</span><strong>{numbers.format(total)}</strong></div>
+              <div><span>Total</span><strong>{report ? numbers.format(total) : "—"}</strong></div>
             </div>
             <ul className={styles.legend}>{statuses.map(([label, key, color]) => (
               <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span><strong>{report ? numbers.format(report.totals[key]) : "—"}</strong></li>
@@ -132,6 +141,6 @@ export default function AnalyticsDashboard({ admin = false }: { admin?: boolean 
           </div>
         </article>
       </section>
-    </main>
+    </Container>
   );
 }

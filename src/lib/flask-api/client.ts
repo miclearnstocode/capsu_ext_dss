@@ -1,7 +1,7 @@
 export type User = {
   id: number;
   email: string;
-  role: "Admin" | "Staff";
+  role: "Admin" | "Staff" | "Evaluator";
   campus_id: number | null;
 };
 
@@ -32,6 +32,7 @@ export type Activity = Record<string, string | number | null> & {
 
 export type Notification = {
   id: number;
+  submission_id: number;
   form: string;
   campus: string;
   status: string;
@@ -63,11 +64,15 @@ export function submissionAttachmentUrl(table: string, submissionId: number) {
 }
 
 export function notificationMessage(item: Notification) {
-  if (item.status === "Approved") {
-    return `Your submission for ${item.form} Form has been approved.${item.reason ? ` Review note: ${item.reason}` : ""}`;
+  const submission = `${item.form} submission #${item.submission_id}`;
+  if (item.status === "Accepted" || item.status === "Approved") {
+    return `Your ${submission} was accepted.${item.reason ? `\nEvaluator message: ${item.reason}` : ""}`;
+  }
+  if (item.status === "Hold") {
+    return `Your ${submission} was put on hold.${item.reason ? `\nReason: ${item.reason}` : ""}`;
   }
   if (item.status === "Rejected") {
-    return `Your submission for ${item.form} Form was rejected.${item.reason ? ` Reason: ${item.reason}` : ""}`;
+    return `Your ${submission} was rejected.${item.reason ? `\nReason: ${item.reason}` : ""}`;
   }
-  return `A new ${item.form} submission is pending for review.`;
+  return `${submission} is pending review.`;
 }
