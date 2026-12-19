@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export function Skeleton({ className }: { className: string }) {
-  return <span aria-hidden="true" className={`block rounded-md bg-[#e4ebf8] motion-safe:animate-pulse ${className}`} />;
+  return <span aria-hidden="true" className={`block rounded-md bg-[#def4fd] motion-safe:animate-pulse ${className}`} />;
 }
 
 type Variant = "cards" | "table" | "list" | "form" | "lines";
@@ -11,7 +11,7 @@ type LoadingSkeletonProps = {
   label?: string;
 };
 
-const panel = "rounded-2xl border border-[#e4eafa] bg-white shadow-sm";
+const panel = "rounded-2xl border border-[#c8e4f0] bg-white shadow-sm";
 
 export function LoadingSkeleton({ variant = "list", rows = 4, label = "Loading content" }: LoadingSkeletonProps) {
   const items = Array.from({ length: rows }, (_, index) => index);

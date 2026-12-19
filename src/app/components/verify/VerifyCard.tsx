@@ -65,22 +65,22 @@ export default function VerifyCard({
           setShowModal(true);
         }}
         aria-haspopup="dialog"
-        className="flex min-w-0 cursor-pointer items-start gap-3 rounded-2xl border border-[#e4eafa] bg-[#f8faff] p-4 text-left transition-colors hover:border-blue-300"
+        className="flex min-w-0 cursor-pointer items-start gap-3 rounded-2xl border border-[#c8e4f0] bg-[#f5fbfe] p-4 text-left transition-colors hover:border-blue-300"
       >
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-100 text-violet-700">
           <ClipboardCheck aria-hidden="true" className="size-5" />
         </span>
         <span className="grid min-w-0 flex-1 gap-1">
-          <span className="font-semibold text-[#10163e]">{form}</span>
-          <span className="text-sm text-[#515d82]">{campus_id}</span>
-          <span className="text-xs text-[#515d82]">Form #{form_id} · {date} · {time}</span>
+          <span className="font-semibold text-[#0c356a]">{form}</span>
+          <span className="text-sm text-[#38516e]">{campus_id}</span>
+          <span className="text-xs text-[#38516e]">Form #{form_id} · {date} · {time}</span>
           <span className={`mt-1 w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${
             status === "Pending" ? "bg-amber-100 text-amber-800" :
             status === "Rejected" ? "bg-rose-100 text-rose-800" :
             status === "Approved" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
           }`}>{status}</span>
         </span>
-        <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-[#515d82]" />
+        <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-[#38516e]" />
       </button>
 
       {showModal && (
@@ -153,7 +153,7 @@ export default function VerifyCard({
             )}
 
             <div className="modal-action">
-              <button className="btn btn-outline" onClick={() => dialog.current?.close()}>
+              <button className="btn btn-ghost" onClick={() => dialog.current?.close()}>
                 Close
               </button>
             </div>

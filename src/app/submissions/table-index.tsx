@@ -123,7 +123,7 @@ export default function SubmissionTableIndex() {
             <h2 id="submission-dialog-title" className="text-lg font-semibold">{selectedForm?.label ?? "Submission form"}</h2>
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm btn-ghost"
               onClick={() => dialog.current?.close()}
             >
               Close

@@ -23,8 +23,8 @@ const tiles = [
   ["Timeliness rating / 5", Clock3, "timeliness"],
   ["Supporting documents", Database, "supporting_documents"],
 ] as const;
-const tones = [["#dce9ff", "#196bfa"], ["#ffebd7", "#a75209"], ["#ddf7e5", "#147845"], ["#ecddfc", "#7631c1"], ["#dcf4f5", "#087883"]] as const;
-const statuses = [["Pending", "pending", "#f9a94e"], ["Hold", "hold", "#3b82f6"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
+const tones = [["#def4fd", "#0047ab"], ["#ffebd7", "#a75209"], ["#ddf7e5", "#147845"], ["#ecddfc", "#7631c1"], ["#dcf4f5", "#087883"]] as const;
+const statuses = [["Pending", "pending", "#f9a94e"], ["Hold", "hold", "#0047ab"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
 const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 function valueOf(totals: ReportTotals, key: typeof tiles[number][2]) {
@@ -127,7 +127,7 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
               <div className={styles.yAxis} aria-hidden="true">{[4, 3, 2, 1, 0].map((tick) => <span key={tick}>{max * tick / 4}</span>)}</div>
               <div className={styles.plot} aria-hidden="true">
                 <div className={styles.plotGrid}>{history.map((item, i) => <span key={quarterOptionLabel(item)} style={{ left: `${i / (history.length - 1) * 100}%` }} />)}</div>
-                <div className={styles.plotCanvas}><TrendChart values={history.map(({ approved }) => approved / max * 100)} color="#1767fb" overview /></div>
+                <div className={styles.plotCanvas}><TrendChart values={history.map(({ approved }) => approved / max * 100)} color="#0047ab" overview /></div>
                 <div className={styles.xAxis}>{history.map((item) => <span key={quarterOptionLabel(item)}>{quarterOptionLabel(item)}</span>)}</div>
               </div>
             </div>
@@ -136,7 +136,7 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
         <article className={`${styles.chartCard} ${styles.distributionCard}`}>
           <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Submission statuses</h2></header>
           <div className={styles.distribution}>
-            <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#e7edf9" }}>
+            <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#def4fd" }}>
               <div><span>Total</span>{loading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{report ? numbers.format(total) : "—"}</strong>}</div>
             </div>
             <ul className={styles.legend}>{statuses.map(([label, key, color]) => (

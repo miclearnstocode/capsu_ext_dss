@@ -25,12 +25,12 @@ export default function AuthForm({
     : "Access your extension services account.";
 
   return (
-    <main className="min-h-dvh bg-[#f6f8fd] px-4 py-5 font-sans sm:px-8 sm:py-10 lg:grid lg:place-items-center">
-      <div className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-[1.75rem] border border-[#e4eafa] bg-white shadow-[0_24px_75px_-40px_#28469c] lg:min-h-[620px] lg:grid-cols-[1fr_1.06fr]">
-        <header className="relative isolate flex flex-col justify-between gap-10 overflow-hidden bg-[#182a63] px-6 py-7 text-white sm:px-10 sm:py-10 lg:px-12 lg:py-12">
+    <main className="min-h-dvh bg-[#f5fbfe] px-4 py-5 font-sans sm:px-8 sm:py-10 lg:grid lg:place-items-center">
+      <div className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-[1.75rem] border border-[#c8e4f0] bg-white shadow-[0_24px_75px_-40px_#28469c] lg:min-h-[620px] lg:grid-cols-[1fr_1.06fr]">
+        <header className="relative isolate flex flex-col justify-between gap-10 overflow-hidden bg-[#0c356a] px-6 py-7 text-white sm:px-10 sm:py-10 lg:px-12 lg:py-12">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_bottom_right,#3974e2,transparent_70%)]"
+            className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_bottom_right,#0047ab,transparent_70%)]"
           />
           <div
             aria-hidden="true"
@@ -43,16 +43,16 @@ export default function AuthForm({
             </div>
             <div className="text-sm font-semibold leading-snug sm:text-base">
               Capiz State University
-              <span className="block text-xs font-medium text-[#dce9ff] sm:text-sm">RDE – CESO</span>
+              <span className="block text-xs font-medium text-[#def4fd] sm:text-sm">RDE – CESO</span>
             </div>
           </div>
 
           <div className="max-w-sm">
-            <div aria-hidden="true" className="mb-4 h-1 w-8 rounded-full bg-[#bcd0ff] lg:mb-6" />
+            <div aria-hidden="true" className="mb-4 h-1 w-8 rounded-full bg-[#ffd700] lg:mb-6" />
             <p className="text-[clamp(1.85rem,4.7vw,3.6rem)] font-semibold leading-[1.03] tracking-[-0.055em]">
               Extension Services
             </p>
-            <p className="mt-2 text-sm text-[#dce9ff] sm:text-base lg:mt-4">
+            <p className="mt-2 text-sm text-[#def4fd] sm:text-base lg:mt-4">
               Decision Support System
             </p>
           </div>
@@ -111,7 +111,7 @@ export default function AuthForm({
 
               <button
                 type="submit"
-                className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#1967ff] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#1155d6] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
+                className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#0047ab] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0c356a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
               >
                 {title}
                 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />

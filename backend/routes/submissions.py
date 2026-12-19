@@ -70,7 +70,7 @@ FORM_FIELDS = {
         text("adopter_name", 255, required=True),
         text("training_name", 255),
         date_field("training_date"),
-        checkbox("is_profitable_enterprise"),
+        text("is_profitable_enterprise", 255),
         decimal_field("net_income", 15, 2),
     ],
     "advisory_services": [

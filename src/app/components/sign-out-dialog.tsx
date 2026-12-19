@@ -65,7 +65,7 @@ export default function SignOutDialog({ triggerClassName, avatar, accountPage = 
               My Account
             </Link>
           )}
-          <button type="button" className="btn btn-outline" onClick={() => dialog.current?.close()} disabled={pending} autoFocus>
+          <button type="button" className="btn btn-ghost" onClick={() => dialog.current?.close()} disabled={pending} autoFocus>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Signing out…" : "Sign out"}</button>

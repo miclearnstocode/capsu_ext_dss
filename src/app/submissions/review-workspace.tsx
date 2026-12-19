@@ -466,7 +466,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                 <h2 id="review-dialog-title" className="break-words text-lg font-semibold">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
 
               </div>
-              <button type="button" className="btn btn-sm btn-outline" disabled={Boolean(busy)} autoFocus onClick={() => dialog.current?.close()}>Close</button>
+              <button type="button" className="btn btn-sm btn-ghost" disabled={Boolean(busy)} autoFocus onClick={() => dialog.current?.close()}>Close</button>
             </header>
             {activeRow && (
               <>

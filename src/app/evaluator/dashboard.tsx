@@ -10,7 +10,7 @@ import { reviewStatuses, submissionTotal, useReviewData, type ReviewStatus } fro
 
 const statusStyles = {
   Pending: { color: "#f9a94e", light: "#ffebd7", ink: "#a75209", icon: Clock3 },
-  Hold: { color: "#3b82f6", light: "#dce9ff", ink: "#196bfa", icon: PauseCircle },
+  Hold: { color: "#0047ab", light: "#def4fd", ink: "#0047ab", icon: PauseCircle },
   Accepted: { color: "#43be77", light: "#ddf7e5", ink: "#147845", icon: CheckCircle2 },
   Rejected: { color: "#9659ee", light: "#ecddfc", ink: "#7631c1", icon: XCircle },
 } satisfies Record<ReviewStatus, { color: string; light: string; ink: string; icon: typeof Clock3 }>;
@@ -101,7 +101,7 @@ export default function EvaluatorDashboard() {
                         <span className="font-medium text-slate-700 group-hover:text-blue-800">{label}</span>
                         <span className="font-semibold tabular-nums text-slate-900">{format.format(submissionTotal(values))}</span>
                       </div>
-                      <div className="flex h-2 overflow-hidden rounded-full bg-[#e7edf9]" role="img"
+                      <div className="flex h-2 overflow-hidden rounded-full bg-[#def4fd]" role="img"
                         aria-label={reviewStatuses.map((status) => `${status}: ${values[status]}`).join(", ")}>
                         {reviewStatuses.map((status) => values[status] > 0 && (
                           <span key={status} style={{ backgroundColor: statusStyles[status].color, width: `${values[status] / max * 100}%` }} />
@@ -120,7 +120,7 @@ export default function EvaluatorDashboard() {
             <h2 id="decision-mix-heading"><ChartPie aria-hidden="true" /> Decision breakdown</h2>
           </header>
           <div className={styles.distribution}>
-            <div className={styles.donut} style={{ background: total ? `conic-gradient(${slices.join(", ")})` : "#e7edf9" }}>
+            <div className={styles.donut} style={{ background: total ? `conic-gradient(${slices.join(", ")})` : "#def4fd" }}>
               <div>
                 <span>Total</span>
                 {loading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{hasData ? format.format(total) : "—"}</strong>}

@@ -230,7 +230,7 @@ export default function ReportsPage() {
           <section className="workspace-panel report-content" aria-labelledby="report-heading">
             <header className="p-4 sm:p-6">
               <h2 id="report-heading" className="text-xl font-semibold">{view} Report</h2>
-              <p className="mt-1 text-sm text-[#515d82]">{report.scope} · {quarterOptionLabel(report.quarter)}</p>
+              <p className="mt-1 text-sm text-[#38516e]">{report.scope} · {quarterOptionLabel(report.quarter)}</p>
               {view === "General" && (
                 <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {([
@@ -238,7 +238,7 @@ export default function ReportsPage() {
                     ["Trainees", totals.trainees], ["Weighted trainees", totals.weighted_trainees], ["Surveyed", totals.surveyed],
                   ] as const).map(([label, value]) => (
                     <div key={label} className="rounded-xl bg-blue-50 p-3">
-                      <dt className="text-xs text-[#515d82]">{label}</dt>
+                      <dt className="text-xs text-[#38516e]">{label}</dt>
                       <dd className="mt-1 text-xl font-semibold">{text(value)}</dd>
                     </div>
                   ))}
@@ -251,19 +251,19 @@ export default function ReportsPage() {
                     ["Rejected", totals.rejected], ["Supporting documents", totals.supporting_documents],
                   ] as const).map(([label, value]) => (
                     <div key={label} className="rounded-xl bg-blue-50 p-3">
-                      <dt className="text-xs text-[#515d82]">{label}</dt>
+                      <dt className="text-xs text-[#38516e]">{label}</dt>
                       <dd className="mt-1 text-xl font-semibold">{text(value)}</dd>
                     </div>
                   ))}
                 </dl>
               )}
               {view === "Monitoring" && (
-                <p className="mt-3 text-sm text-[#515d82]">
+                <p className="mt-3 text-sm text-[#38516e]">
                   Verification counts come from submitted trainings. When campus monitoring entries exist, the university total sums their count indicators and averages reported funds-utilization rates.
                 </p>
               )}
               {view === "Evaluation" && (
-                <p className="mt-3 text-sm text-[#515d82]">
+                <p className="mt-3 text-sm text-[#38516e]">
                   Approved trainings only. Average scores are weighted by response count. The 3–5 columns show the share rated Good or better.
                 </p>
               )}

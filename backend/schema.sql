@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS a4_tbl_adopters_engaged (
     `name`                VARCHAR(255) NOT NULL,
     training              VARCHAR(255) NULL,
     `date`                DATE NULL,
-    profitable_enterprise BIGINT NULL,
+    profitable_enterprise VARCHAR(255) NULL,
     net_income            BIGINT NULL,
     PRIMARY KEY (id),
     CONSTRAINT fk_a4_quarter FOREIGN KEY (quarter_id) REFERENCES quarter(id) ON DELETE RESTRICT,

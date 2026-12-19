@@ -80,9 +80,9 @@ export default function PersonalInbox({ embedded = false }: { embedded?: boolean
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block whitespace-pre-wrap break-words text-sm font-semibold">{notification.message}</span>
-                  <span className="mt-1 block text-xs text-[#515d82]">{notification.created_at}</span>
+                  <span className="mt-1 block text-xs text-[#38516e]">{notification.created_at}</span>
                 </span>
-                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[#515d82]" />
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[#38516e]" />
               </Link>
             </li>
           ))}

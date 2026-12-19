@@ -109,7 +109,7 @@ export function AttachmentPreviewButton({ item }: { item: AttachmentItem }) {
                 rel={item.external ? "noreferrer" : undefined} className="btn btn-sm btn-outline">
                 {item.external ? "Open original" : "Download"}
               </a>
-              <button type="button" className="btn btn-sm" onClick={() => dialog.current?.close()} autoFocus>Close</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => dialog.current?.close()} autoFocus>Close</button>
             </div>
           </header>
           {open && <AttachmentEmbed item={item} className="min-h-0 w-full flex-1 border-0 bg-slate-100" />}

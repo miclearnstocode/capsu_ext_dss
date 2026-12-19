@@ -56,9 +56,12 @@ export default function AppNavigation({ user, children }: { user: User; children
   return (
     <div className={`${styles.shell} workspace-shell`}>
       <aside className={`${styles.sidebar} workspace-sidebar`} aria-label="Workspace navigation">
-        <Link href={dashboard} className={styles.logo} aria-label="CAPSU dashboard">
-          <Image src="/capsulogo.png" alt="" width={49} height={49} priority />
-        </Link>
+        <div className={styles.brand}>
+          <Link href={dashboard} className={styles.logo} aria-label="CAPSU dashboard">
+            <Image src="/capsulogo.png" alt="" width={49} height={49} priority />
+          </Link>
+          <span className={styles.brandTitle}>CAPSU Extension Decision Support System</span>
+        </div>
         <nav className={styles.navigation} aria-label="Main navigation">
           {navigation.map(({ label, href, icon: Icon }) => {
             const active = pathname === href || (href !== dashboard && pathname.startsWith(`${href}/`));
@@ -73,6 +76,7 @@ export default function AppNavigation({ user, children }: { user: User; children
                 aria-current={active ? "page" : undefined}
               >
                 <Icon aria-hidden="true" />
+                <span className={styles.navLabel}>{label}</span>
                 {badge && <span className={styles.unread} aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
               </Link>
             );

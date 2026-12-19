@@ -8,8 +8,8 @@ export default function PolicyPage({ title, children }: { title: string; childre
       <Link href="/login" className="mb-5 inline-flex items-center gap-2 rounded text-sm font-semibold text-blue-800 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700">
         <ArrowLeft aria-hidden="true" size={16} /> Back to sign in
       </Link>
-      <article className="overflow-hidden rounded-[1.75rem] border border-[#e4eafa] bg-white shadow-[0_24px_75px_-40px_#28469c]">
-        <header className="bg-[#182a63] px-6 py-7 text-white sm:px-10">
+      <article className="overflow-hidden rounded-[1.75rem] border border-[#c8e4f0] bg-white shadow-[0_24px_75px_-40px_#28469c]">
+        <header className="bg-[#0c356a] px-6 py-7 text-white sm:px-10">
           <p className="text-sm text-blue-100">CAPSU Extension Services</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
         </header>

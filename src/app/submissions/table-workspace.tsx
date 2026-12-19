@@ -34,9 +34,14 @@ function submissionFields(table: string, fields: Field[]) {
   const hasProgramStatus = table === "extension_programs" || table === "extension_projects";
   return fields
     .filter(({ name }) => name !== "drive_id" && name !== "drive_view_url")
-    .map((field): Field => hasProgramStatus && field.name === "status" && field.kind !== "select"
-      ? { ...field, kind: "select", choices: ["New", "Ongoing", "Completed"] }
-      : field);
+    .map((field): Field => {
+      if (table === "adopters_engaged" && field.name === "is_profitable_enterprise") {
+        return { ...field, kind: "text", max_length: 255, default: "" };
+      }
+      return hasProgramStatus && field.name === "status" && field.kind !== "select"
+        ? { ...field, kind: "select", choices: ["New", "Ongoing", "Completed"] }
+        : field;
+    });
 }
 
 function initialValues(fields: Field[]) {
@@ -48,6 +53,17 @@ function initialValues(fields: Field[]) {
 
 function tableLabel(name: string) {
   return SUBMISSION_TABLE_LABELS.find((table) => table.name === name)?.label ?? name;
+}
+
+function submissionFieldLabel(table: string, field: string) {
+  const adopterLabels: Record<string, string> = {
+    adopter_name: "Name of Adopter",
+    training_name: "Name of Training",
+    training_date: "Date",
+    is_profitable_enterprise: "Profitable Enterprise",
+    net_income: "Net Income",
+  };
+  return table === "adopters_engaged" ? adopterLabels[field] ?? friendlyLabel(field) : friendlyLabel(field);
 }
 
 export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
@@ -309,7 +325,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                 </p>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
-                {fields.map((field) => {
+                {(() => {
+                  const renderField = (field: Field) => {
                   if (reportingPeriod && field.name === "quarter_id") return null;
                   const value = values[field.name] ?? EMPTY_VALUE;
                   if (field.kind === "file") {
@@ -394,7 +411,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       </div>
                     );
                   }
-                  const label = friendlyLabel(field.name);
+                  const label = submissionFieldLabel(table, field.name);
                   const missing = showRequired && missingFields.some(({ name }) => name === field.name);
                   const fieldErrorId = `${submitMessageId}-${field.name}`;
                   const fieldErrorProps = {
@@ -465,7 +482,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     );
                   }
                   return (
-                    <label key={field.name} className={field.kind === "textarea" ? "sm:col-span-2" : ""}>
+                    <label key={field.name} className={field.kind === "textarea" || (table === "adopters_engaged" && field.name === "adopter_name") ? "sm:col-span-2" : ""}>
                       <span className="mb-1.5 block text-sm font-medium text-slate-800">
                         {label}{field.required ? <span aria-hidden="true"> *</span> : null}
                         {table === "extension_programs" && field.name === "date_ended" && (
@@ -527,14 +544,30 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       {missing && <p id={fieldErrorId} className="mt-1 text-sm text-red-700">{label} is required.</p>}
                     </label>
                   );
-                })}
+                  };
+                  return fields.map((field) => {
+                    if (table !== "adopters_engaged" || field.name !== "training_name") {
+                      return field.name === "training_date" && table === "adopters_engaged" ? null : renderField(field);
+                    }
+                    const trainingDate = fields.find(({ name }) => name === "training_date");
+                    return (
+                      <fieldset key="training-attended" className="min-w-0 rounded-2xl border border-blue-200 bg-blue-50/50 p-4 sm:col-span-2 sm:p-5">
+                        <legend className="px-1 text-sm font-semibold text-blue-900">Training Attended</legend>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          {renderField(field)}
+                          {trainingDate && renderField(trainingDate)}
+                        </div>
+                      </fieldset>
+                    );
+                  });
+                })()}
               </div>
               {showMissingFields && (
                 <div id={`${submitMessageId}-required`} role={showRequired ? "alert" : "status"}
                   className={showRequired ? "workspace-error" : "rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700"}>
                   <p className="font-semibold">Complete the required fields before saving.</p>
                   <ul className="mt-1 list-disc pl-5">
-                    {missingFields.map(({ name }) => <li key={name}>{friendlyLabel(name)}</li>)}
+                    {missingFields.map(({ name }) => <li key={name}>{submissionFieldLabel(table, name)}</li>)}
                   </ul>
                 </div>
               )}
@@ -581,11 +614,29 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
               <div className="overflow-x-auto border-t border-slate-200 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" role="region" aria-label="Submission records" tabIndex={0}>
                 <table className="w-full text-left text-sm text-slate-700 [&_td]:px-4 [&_td]:py-3 [&_td]:align-top [&_th]:px-4 [&_th]:py-3">
                   <thead className="bg-slate-50 text-xs text-slate-600">
-                    <tr>
-                      {columns.map((column) => <th key={column} scope="col" className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>)}
-                      {fields.some((field) => field.kind === "file") ? <th scope="col" className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
-                      {user?.role === "Staff" ? <th scope="col" className="font-semibold">Actions</th> : null}
-                    </tr>
+                    {table === "adopters_engaged" && columns.indexOf("training_date") === columns.indexOf("training_name") + 1 ? (
+                      <>
+                        <tr>
+                          {columns.map((column) => column === "training_name" ? (
+                            <th key={column} scope="colgroup" colSpan={2} className="whitespace-nowrap bg-blue-100 text-center font-semibold text-blue-900">Training Attended</th>
+                          ) : column === "training_date" ? null : (
+                            <th key={column} scope="col" rowSpan={2} className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>
+                          ))}
+                          {fields.some((field) => field.kind === "file") ? <th scope="col" rowSpan={2} className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
+                          {user?.role === "Staff" ? <th scope="col" rowSpan={2} className="font-semibold">Actions</th> : null}
+                        </tr>
+                        <tr>
+                          <th scope="col" className="whitespace-nowrap bg-blue-50 font-semibold text-blue-900">Name of Training</th>
+                          <th scope="col" className="whitespace-nowrap bg-blue-50 font-semibold text-blue-900">Date</th>
+                        </tr>
+                      </>
+                    ) : (
+                      <tr>
+                        {columns.map((column) => <th key={column} scope="col" className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>)}
+                        {fields.some((field) => field.kind === "file") ? <th scope="col" className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
+                        {user?.role === "Staff" ? <th scope="col" className="font-semibold">Actions</th> : null}
+                      </tr>
+                    )}
                   </thead>
                   <tbody>
                     {visibleRows.map((row) => {
