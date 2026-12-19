@@ -8,7 +8,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import PageHeading from "../components/page-heading";
 import { api, type User } from "@/lib/flask-api/client";
 import { friendlyLabel, SUBMISSION_TABLE_LABELS } from "./table-labels";
-import SubmissionAttachmentLinks, { AttachmentPreviewButton, hasSubmissionAttachments, submissionAttachmentItems, type SubmissionRecord } from "./submission-attachments";
+import SubmissionAttachmentUploader, { type PendingAttachment } from "./submission-attachment-uploader";
+import SubmissionAttachmentLinks, { hasSubmissionAttachments, submissionAttachmentItems, type SubmissionRecord } from "./submission-attachments";
 import SubmissionTextCell from "./submission-text-cell";
 import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-select";
 
@@ -26,7 +27,6 @@ type Field = {
 
 type SubmissionTable = { name: string; fields: Field[] };
 type Submission = SubmissionRecord;
-type PendingAttachment = { file: File; documentType?: string };
 
 const EMPTY_VALUE = "";
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
@@ -173,6 +173,23 @@ function submissionFieldLabel(table: string, field: string) {
   return labels[field] ?? friendlyLabel(field);
 }
 
+function attachmentHeading(table: string) {
+  if (table === "awards_recognitions") return "Previously uploaded support PDFs";
+  if (table === "advisory_services" || table === "trainings") return "Support Docs";
+  if (table === "extension_programs") return "MOA and Board Resolution";
+  if (table === "extension_projects") return "MOA PDF attachments";
+  if (table === "extension_publications") return "Supporting attachments";
+  return "Attachments";
+}
+
+function attachmentDescription(table: string, documentTypes: string[]) {
+  if (table === "awards_recognitions") return "Previously uploaded support PDFs for this submission.";
+  if (table === "extension_publications") {
+    return "PDF, image, and other file types accepted. Add multiple attachments, up to 20 MB combined per save.";
+  }
+  return `${documentTypes.length ? "Choose a document type for each PDF. " : ""}PDF only. Add multiple attachments, up to 20 MB combined per save.`;
+}
+
 export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   table: string;
   reportingPeriod?: { quarters: SubmissionQuarter[]; quarter: string };
@@ -203,6 +220,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [showRequired, setShowRequired] = useState(false);
   const [notice, setNotice] = useState("");
@@ -273,16 +291,16 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   function stageUploads(files: PendingAttachment[], changed: Record<string, PendingAttachment>) {
     const pending = [...files, ...Object.values(changed)];
     if (table !== "extension_publications" && pending.some(({ file }) => !/\.pdf$/i.test(file.name))) {
-      setError("Choose PDF files only.");
+      setAttachmentError("This form accepts PDF files only.");
       return;
     }
     if (pending.reduce((sum, { file }) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES) {
-      setError("Selected PDFs must be 20 MB or smaller in total.");
+      setAttachmentError("Selected attachments must be 20 MB or smaller in total.");
       return;
     }
     setAttachments(files);
     setReplacements(changed);
-    setError("");
+    setAttachmentError("");
   }
 
   function beginEdit(row: Submission) {
@@ -299,6 +317,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     setValues(next);
     setAttachments([]);
     setReplacements({});
+    setAttachmentError("");
     setNotice("");
     setError("");
     if (reportingPeriod) {
@@ -315,6 +334,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     setValues(initialValues(fields));
     setAttachments([]);
     setReplacements({});
+    setAttachmentError("");
     setError("");
     setNotice("");
   }
@@ -452,171 +472,57 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   if (reportingPeriod && field.name === "quarter_id") return null;
                   const value = values[field.name] ?? EMPTY_VALUE;
                   if (field.kind === "file") {
-                    if (table === "awards_recognitions") {
-                      return savedAttachments.length > 0 ? (
-                        <div key={field.name} className="space-y-2 sm:col-span-2">
-                          <p className="text-sm font-medium text-slate-800">Previously uploaded support PDFs</p>
-                          <ul className="grid gap-1 text-sm">
-                            {savedAttachments.map((item) => (
-                              <li key={item.key}><AttachmentPreviewButton item={item} /></li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null;
-                    }
+                    if (table === "awards_recognitions" && savedAttachments.length === 0) return null;
                     return (
-                      <div key={field.name} className="space-y-2 sm:col-span-2">
-                        <label className="block text-sm font-medium text-slate-800">
-                          <span className="mb-1.5 block">
-                            {table === "trainings" ? "Support Docs"
-                                : table === "seminars_attended" || table === "student_involvement" ? "Attachments"
-                                : table === "extension_publications" ? "Supporting attachments"
-                                : table === "advisory_services" ? "Support Docs"
-                              : table === "extension_programs" ? "MOA and Board Resolution"
-                                  : table === "extension_projects" ? "MOA PDF attachments"
-                                    : table === "faculty_involvement" ? "Attachments"
-                                : "Add supporting PDFs"}
-                          </span>
-                          <input
-                            name="attachment"
-                            type="file"
-                            multiple
-                            accept={table === "extension_publications" ? undefined : ".pdf,application/pdf"}
-                            disabled={saving}
-                            onChange={(event) => {
-                              const selected = Array.from(event.currentTarget.files ?? []);
-                              event.currentTarget.value = "";
-                              if (selected.length) {
-                                stageUploads([
-                                  ...attachments,
-                                  ...selected.map((file) => ({
-                                    file,
-                                    documentType: attachmentDocumentTypes.length ? "" : undefined,
-                                  })),
-                                ], replacements);
-                              }
-                            }}
-                            className="file-input file-input-bordered w-full"
-                          />
-                        </label>
-                        <p className="text-xs text-slate-500">
-                          {table === "trainings"
-                            ? "Choose a document type for each PDF. You can add multiple attachments, up to 20 MB in total per save."
-                            : table === "extension_publications"
-                            ? "PDF, image, or other file types accepted. You can add multiple attachments, up to 20 MB in total per save."
-                            : table === "seminars_attended"
-                              ? "PDF only. You can add multiple attachments, up to 20 MB in total per save."
-                            : `${attachmentDocumentTypes.length ? "Choose a document type for each PDF. " : ""}PDF only. You can add more than one file, up to 20 MB in total per save.`}
-                        </p>
-                        {attachments.length > 0 && (
-                          <ul className="grid gap-1 text-sm">
-                            {attachments.map(({ file, documentType }, index) => (
-                              <li key={index} className="flex flex-wrap items-center gap-2">
-                                <span className="[overflow-wrap:anywhere]">{file.name}</span>
-                                {attachmentDocumentTypes.length > 0 && (
-                                  <label className="flex items-center gap-2">
-                                    <span className="sr-only">Document type for {file.name}</span>
-                                    <select
-                                      required
-                                      aria-label={`Document type for ${file.name}`}
-                                      value={documentType ?? ""}
-                                      disabled={saving}
-                                      onChange={(event) => setAttachments((current) => current.map((item, i) =>
-                                        i === index ? { ...item, documentType: event.target.value } : item
-                                      ))}
-                                      className="select select-bordered select-sm"
-                                    >
-                                      <option value="">Choose document type</option>
-                                      {attachmentDocumentTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-                                    </select>
-                                  </label>
-                                )}
-                                <button type="button" disabled={saving} aria-label={`Remove ${file.name}`}
-                                  className="text-blue-700 underline"
-                                  onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>
-                                  Remove
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
+                      <SubmissionAttachmentUploader
+                        key={field.name}
+                        heading={attachmentHeading(table)}
+                        description={attachmentDescription(table, attachmentDocumentTypes)}
+                        accept={table === "extension_publications" ? undefined : ".pdf,application/pdf"}
+                        canUpload={table !== "awards_recognitions"}
+                        pending={attachments}
+                        saved={savedAttachments}
+                        replacements={replacements}
+                        documentTypes={attachmentDocumentTypes}
+                        disabled={saving}
+                        error={attachmentError}
+                        onFilesSelected={(files) => stageUploads([
+                          ...attachments,
+                          ...files.map((file) => ({
+                            file,
+                            documentType: attachmentDocumentTypes.length ? "" : undefined,
+                          })),
+                        ], replacements)}
+                        onRemovePending={(index) => stageUploads(
+                          attachments.filter((_, itemIndex) => itemIndex !== index),
+                          replacements,
                         )}
-                        {savedAttachments.length > 0 && (
-                          <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium text-slate-800">
-                              {table === "trainings" || table === "advisory_services" ? "Saved support docs"
-                                : table === "extension_programs" ? "Saved MOA and Board Resolution"
-                                  : table === "extension_projects" ? "Saved MOA PDFs"
-                                  : "Saved attachments"}
-                            </legend>
-                            <ol className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50">
-                              {savedAttachments.map((item) => {
-                                const { key, number, name } = item;
-                                return (
-                                  <li key={key} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                                    <div className="min-w-0 [overflow-wrap:anywhere]">
-                                      <span className="mr-2 font-semibold tabular-nums text-slate-700">{number}.</span>
-                                      <AttachmentPreviewButton item={item} />
-                                      {replacements[key] && (
-                                        <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].file.name}</p>
-                                      )}
-                                      {attachmentDocumentTypes.length > 0 && replacements[key] && (
-                                        <label className="mt-2 flex items-center gap-2 text-sm">
-                                          <span>Document type</span>
-                                          <select
-                                            required
-                                            aria-label={`Document type for replacement ${name}`}
-                                            value={replacements[key].documentType ?? ""}
-                                            disabled={saving}
-                                            onChange={(event) => stageUploads(attachments, {
-                                              ...replacements,
-                                              [key]: { ...replacements[key], documentType: event.target.value },
-                                            })}
-                                            className="select select-bordered select-sm"
-                                          >
-                                            <option value="">Choose document type</option>
-                                            {attachmentDocumentTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-                                          </select>
-                                        </label>
-                                      )}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      {replacements[key] && (
-                                        <button type="button" className="btn btn-xs btn-ghost" disabled={saving}
-                                          onClick={() => {
-                                            const next = { ...replacements };
-                                            delete next[key];
-                                            stageUploads(attachments, next);
-                                          }}>
-                                          Undo
-                                        </button>
-                                      )}
-                                      <label className="btn btn-xs btn-outline cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700">
-                                        Replace PDF {number}
-                                        <input
-                                          type="file"
-                                          className="sr-only"
-                                          accept={table === "extension_publications" ? undefined : ".pdf,application/pdf"}
-                                          disabled={saving}
-                                          aria-label={`Replace PDF ${number}: ${name}`}
-                                          onChange={(event) => {
-                                            const file = event.currentTarget.files?.[0];
-                                            event.currentTarget.value = "";
-                                            if (file) stageUploads(attachments, {
-                                              ...replacements,
-                                              [key]: { file, documentType: item.documentType ?? "" },
-                                            });
-                                          }}
-                                        />
-                                      </label>
-                                    </div>
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                            <p className="text-xs text-slate-500">Saving a replacement sends the previous file to Drive Trash if it was uploaded here.</p>
-                          </fieldset>
-                        )}
-                      </div>
+                        onDocumentTypeChange={(index, documentType) => {
+                          setAttachments((current) => current.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, documentType } : item
+                          ));
+                          setAttachmentError("");
+                        }}
+                        onReplace={(key, file) => {
+                          const item = savedAttachments.find((attachment) => attachment.key === key);
+                          stageUploads(attachments, {
+                            ...replacements,
+                            [key]: { file, documentType: item?.documentType ?? "" },
+                          });
+                        }}
+                        onUndoReplacement={(key) => {
+                          const next = { ...replacements };
+                          delete next[key];
+                          stageUploads(attachments, next);
+                        }}
+                        onReplacementDocumentTypeChange={(key, documentType) => {
+                          setReplacements((current) => ({
+                            ...current,
+                            [key]: { ...current[key], documentType },
+                          }));
+                          setAttachmentError("");
+                        }}
+                      />
                     );
                   }
                   const label = submissionFieldLabel(table, field.name);

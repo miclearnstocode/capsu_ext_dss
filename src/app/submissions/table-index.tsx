@@ -116,28 +116,26 @@ export default function SubmissionTableIndex() {
         onClose={(event) => {
           if (event.target === event.currentTarget) setSelectedTable(null);
         }}
-        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-6xl overflow-hidden rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/50"
+        className="fixed left-1/2 top-1/2 m-0 h-max max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border-0 bg-white p-0 text-slate-950 shadow-xl backdrop:bg-slate-950/50"
       >
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-          <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
-            <h2 id="submission-dialog-title" className="text-lg font-semibold">{selectedForm?.label ?? "Submission form"}</h2>
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={() => dialog.current?.close()}
-            >
-              Close
-            </button>
-          </header>
-          <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
-            {selectedTable && (
-              <SubmissionTableWorkspace
-                key={selectedTable.name}
-                table={selectedTable.name}
-                reportingPeriod={{ quarters, quarter }}
-              />
-            )}
-          </div>
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <h2 id="submission-dialog-title" className="text-lg font-semibold">{selectedForm?.label ?? "Submission form"}</h2>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => dialog.current?.close()}
+          >
+            Close
+          </button>
+        </header>
+        <div className="p-4 sm:p-6">
+          {selectedTable && (
+            <SubmissionTableWorkspace
+              key={selectedTable.name}
+              table={selectedTable.name}
+              reportingPeriod={{ quarters, quarter }}
+            />
+          )}
         </div>
       </dialog>
     </div>
