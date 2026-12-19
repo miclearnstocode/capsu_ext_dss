@@ -6,8 +6,8 @@ export const SUBMISSION_TABLE_LABELS = [
   },
   {
     name: "trainings",
-    label: "Training Final",
-    description: "Report trainee counts and course evaluations.",
+    label: "Data on Trainings/ Extension",
+    description: "Record training details, participants, ratings, and supporting documents.",
   },
   {
     name: "extension_projects",
@@ -70,6 +70,7 @@ export function friendlyLabel(column: string) {
     is_utilized: "Used in extension work",
     is_published: "Published",
     net_income: "Net income",
+    support_link: "Link to Support",
     irr: "Internal rate of return",
     drive_view_url: "Supporting attachment",
   };

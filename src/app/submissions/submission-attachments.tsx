@@ -1,11 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import { useId, useRef, useState } from "react";
 import { submissionAttachmentUrl } from "@/lib/flask-api/client";
 import { isExternalAttachment } from "./table-labels";
 
 export type SubmissionFiles = {
-  attachments?: { id: number; name: string; drive_view_url?: string | null }[];
+  attachments?: { id: number; name: string; document_type?: string | null; drive_view_url?: string | null }[];
   drive_view_url?: string | null;
 };
 
@@ -19,6 +20,8 @@ export type AttachmentItem = {
   drivePreview: string | null;
   driveView: string | null;
   number: number;
+  documentType: string | null;
+  previewKind: "pdf" | "image" | null;
 };
 
 export function hasSubmissionAttachments(row: SubmissionFiles) {
@@ -44,10 +47,19 @@ export function drivePreviewUrl(viewUrl?: string | null) {
   }
 }
 
+function attachmentPreviewKind(name: string): AttachmentItem["previewKind"] {
+  const extension = name.split(".").pop()?.toLowerCase();
+  if (extension === "pdf") return "pdf";
+  if (["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(extension ?? "")) return "image";
+  return null;
+}
+
 export function submissionAttachmentItems(table: string, submissionId: number, row: SubmissionFiles): AttachmentItem[] {
-  const items = (row.attachments ?? []).map(({ id, name, drive_view_url }) => ({
+  const items = (row.attachments ?? []).map(({ id, name, document_type, drive_view_url }) => ({
     key: String(id),
     name,
+    documentType: document_type ?? null,
+    previewKind: attachmentPreviewKind(name),
     href: submissionAttachmentUrl(table, submissionId, id),
     external: false,
     drivePreview: drivePreviewUrl(drive_view_url),
@@ -58,6 +70,8 @@ export function submissionAttachmentItems(table: string, submissionId: number, r
     items.push({
       key: "legacy",
       name: "Open saved attachment",
+      documentType: null,
+      previewKind: attachmentPreviewKind(""),
       href: external ? row.drive_view_url : submissionAttachmentUrl(table, submissionId),
       external,
       drivePreview: drivePreviewUrl(row.drive_view_url),
@@ -68,13 +82,23 @@ export function submissionAttachmentItems(table: string, submissionId: number, r
 }
 
 export function AttachmentEmbed({ item, className }: { item: AttachmentItem; className: string }) {
-  if (!item.external) {
+  if (item.external) {
+    if (item.drivePreview) {
+      return <iframe src={item.drivePreview} title={item.name} referrerPolicy="no-referrer" className={className} />;
+    }
+    return <p className="p-4 text-sm text-slate-600">Use Open original to view this attachment.</p>;
+  }
+  if (item.previewKind === "pdf") {
     return <embed src={item.href + "?inline=1"} type="application/pdf" title={item.name} className={className} />;
   }
-  if (item.drivePreview) {
-    return <iframe src={item.drivePreview} title={item.name} referrerPolicy="no-referrer" className={className} />;
+  if (item.previewKind === "image") {
+    return (
+      <div className={`relative ${className}`}>
+        <Image src={item.href + "?inline=1"} alt={item.name} fill unoptimized className="object-contain p-4" />
+      </div>
+    );
   }
-  return <p className="p-4 text-sm text-slate-600">Use Open original to view this attachment.</p>;
+  return <p className="p-4 text-sm text-slate-600">Preview is unavailable for this file type. Use Download to open the attachment.</p>;
 }
 
 export function AttachmentPreviewButton({ item }: { item: AttachmentItem }) {
@@ -91,7 +115,7 @@ export function AttachmentPreviewButton({ item }: { item: AttachmentItem }) {
           setOpen(true);
           dialog.current?.showModal();
         }}>
-        {item.name}
+        {item.documentType ? `${item.documentType} — ` : ""}{item.name}
       </button>
       <dialog ref={dialog} aria-labelledby={titleId} onClose={() => {
         setOpen(false);
@@ -100,7 +124,9 @@ export function AttachmentPreviewButton({ item }: { item: AttachmentItem }) {
         className="workspace-content fixed inset-0 m-auto h-[86dvh] w-[calc(100%-2rem)] max-w-6xl overflow-hidden rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/55">
         <div className="flex h-full min-h-0 flex-col">
           <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6">
-            <h2 id={titleId} className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">{item.number}. {item.name}</h2>
+            <h2 id={titleId} className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
+              {item.number}. {item.documentType ? `${item.documentType} — ` : ""}{item.name}
+            </h2>
             <div className="flex flex-wrap items-center gap-2">
               {item.driveView && (
                 <a href={item.driveView} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline">Open in Drive</a>

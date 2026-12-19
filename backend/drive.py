@@ -1,6 +1,7 @@
 import os
 from hashlib import sha256
 from io import BytesIO
+from mimetypes import guess_type
 
 from flask import abort, current_app
 
@@ -61,11 +62,11 @@ def child_folder(files, parent, name, *, submission_key=None):
             ).execute()["id"]
 
 
-def upload_pdfs(uploads, folders, submission_folder, submission_key):
+def upload_attachments(uploads, folders, submission_folder, submission_key):
     folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID", "").strip()
     if not folder_id:
         current_app.logger.error("Google Drive uploads require GOOGLE_DRIVE_FOLDER_ID.")
-        abort(503, "PDF uploads are unavailable because the Google Drive folder is not configured.")
+        abort(503, "Attachment uploads are unavailable because the Google Drive folder is not configured.")
 
     try:
         from google.auth.exceptions import DefaultCredentialsError, RefreshError
@@ -73,7 +74,7 @@ def upload_pdfs(uploads, folders, submission_folder, submission_key):
         from googleapiclient.http import MediaIoBaseUpload
     except ImportError:
         current_app.logger.exception("Google Drive upload dependencies are missing")
-        abort(503, "PDF uploads are unavailable because the server's Google Drive integration is not installed.")
+        abort(503, "Attachment uploads are unavailable because the server's Google Drive integration is not installed.")
 
     try:
         files = drive_service().files()
@@ -81,27 +82,27 @@ def upload_pdfs(uploads, folders, submission_folder, submission_key):
         for stream, filename in uploads:
             result = files.create(
                 body={"name": filename, "parents": [parent]},
-                media_body=MediaIoBaseUpload(stream, mimetype="application/pdf", resumable=True),
+                media_body=MediaIoBaseUpload(stream, mimetype=guess_type(filename)[0] or "application/octet-stream", resumable=True),
                 fields="id",
                 supportsAllDrives=True,
             ).execute()
             yield REFERENCE_PREFIX + result["id"]
     except (DefaultCredentialsError, RefreshError):
         current_app.logger.exception("Google Drive upload credentials could not be loaded or refreshed")
-        abort(503, "PDF uploads are unavailable because the server's Google Drive credentials are missing or invalid.")
+        abort(503, "Attachment uploads are unavailable because the server's Google Drive credentials are missing or invalid.")
     except HttpError as error:
-        current_app.logger.exception("Google Drive rejected the PDF upload")
+        current_app.logger.exception("Google Drive rejected the attachment upload")
         if error.resp.status in (403, 404):
             abort(503, "Google Drive could not access or write to the upload folder. Ask an administrator to check the folder permissions and storage.")
         if error.resp.status == 401:
             abort(503, "Google Drive rejected the server's upload credentials.")
-        abort(503, "Google Drive could not upload the PDFs. Try again later.")
+        abort(503, "Google Drive could not upload the attachments. Try again later.")
     except Exception:
-        current_app.logger.exception("Google Drive upload failed")
-        abort(503, "Google Drive could not upload the PDFs. Try again later.")
+        current_app.logger.exception("Google Drive attachment upload failed")
+        abort(503, "Google Drive could not upload the attachments. Try again later.")
 
 
-def download_pdf(reference):
+def download_attachment(reference):
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaIoBaseDownload
 
@@ -129,7 +130,7 @@ def download_pdf(reference):
     abort(404)
 
 
-def trash_pdf(reference):
+def trash_attachment(reference):
     if not reference or not reference.startswith(REFERENCE_PREFIX):
         return
     try:

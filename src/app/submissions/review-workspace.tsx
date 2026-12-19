@@ -61,7 +61,7 @@ const dateFields = [
 ];
 const fullWidthFields = new Set([
   "program_name", "project_name", "demo_project_name", "title", "award_title", "event_title", "description",
-  "authors", "participants", "partner_agencies", "remarks", "support_docs", "competency",
+  "authors", "participants", "partner_agencies", "remarks", "support_docs", "support_link", "competency",
   "competency_area_level", "expertise_skill",
 ]);
 
@@ -83,6 +83,7 @@ function SubmissionDetails({ row, quarters, grouped = false, showAttachments = f
         <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-900">
           {name === "quarter_id" ? quarterLabel(quarters, value)
             : grouped && name === "decision_status" ? <StatusChip status={row.decision_status} />
+            : grouped && name === "support_link" ? <SubmissionTextCell field={name} value={value} />
             : grouped ? cellValue(value)
             : <SubmissionTextCell field={name} value={value} />}
         </dd>

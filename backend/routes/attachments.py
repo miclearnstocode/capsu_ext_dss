@@ -1,3 +1,4 @@
+from mimetypes import guess_type
 from pathlib import Path
 import re
 
@@ -5,11 +6,29 @@ from flask import Blueprint, abort, g, request, send_file, send_from_directory
 
 from backend.auth import authenticated, campus_scope
 from backend.db import db
-from backend.drive import REFERENCE_PREFIX, download_pdf
+from backend.drive import REFERENCE_PREFIX, download_attachment
 from backend.storage import UPLOAD_DIR
 
 
 blueprint = Blueprint("attachments", __name__)
+
+def preview_content_type(filename, header):
+    content_type = guess_type(filename)[0]
+    if content_type == "application/pdf" and header.startswith(b"%PDF-"):
+        return content_type
+    if content_type == "image/jpeg" and header.startswith(b"\xff\xd8\xff"):
+        return content_type
+    if content_type == "image/png" and header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return content_type
+    if content_type == "image/gif" and header[:6] in (b"GIF87a", b"GIF89a"):
+        return content_type
+    if content_type == "image/webp" and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return content_type
+    if content_type in ("image/bmp", "image/x-ms-bmp") and header[:2] == b"BM":
+        return content_type
+    if content_type == "image/tiff" and header[:4] in (b"II*\x00", b"MM\x00*"):
+        return content_type
+    return None
 
 
 @blueprint.get("/attachments/<path:path>")
@@ -77,12 +96,14 @@ def submission_attachment(table_name, submission_id, attachment_id=None):
     if not stored_path or "://" in stored_path:
         abort(404)
     if stored_path.startswith(REFERENCE_PREFIX):
-        content, filename = download_pdf(stored_path)
+        content, filename = download_attachment(stored_path)
+        content_type = "application/octet-stream"
         if inline:
-            if content.read(5) != b"%PDF-":
-                abort(415, "Only PDFs can be previewed.")
+            content_type = preview_content_type(filename, content.read(16))
+            if content_type is None:
+                abort(415, "Only PDFs and supported image files can be previewed.")
             content.seek(0)
-        response = send_file(content, download_name=filename, as_attachment=not inline, mimetype="application/pdf")
+        response = send_file(content, download_name=filename, as_attachment=not inline, mimetype=content_type)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.cache_control.private = True
         response.cache_control.no_store = True
@@ -91,15 +112,17 @@ def submission_attachment(table_name, submission_id, attachment_id=None):
     absolute_path = (UPLOAD_DIR / path).resolve()
     if not absolute_path.is_relative_to(UPLOAD_DIR) or not absolute_path.is_file():
         abort(404)
+    content_type = "application/octet-stream"
     if inline:
         with absolute_path.open("rb") as file:
-            if file.read(5) != b"%PDF-":
-                abort(415, "Only PDFs can be previewed.")
+            content_type = preview_content_type(path.name, file.read(16))
+        if content_type is None:
+            abort(415, "Only PDFs and supported image files can be previewed.")
     response = send_from_directory(
         UPLOAD_DIR,
         path.as_posix(),
         as_attachment=not inline,
-        mimetype="application/pdf" if inline else "application/octet-stream",
+        mimetype=content_type,
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.cache_control.private = True

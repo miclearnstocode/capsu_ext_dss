@@ -14,7 +14,7 @@ import QuarterSelect, { quarterLabel, type SubmissionQuarter } from "./quarter-s
 
 type Field = {
   name: string;
-  kind: "text" | "textarea" | "date" | "integer" | "decimal" | "checkbox" | "select" | "file";
+  kind: "text" | "textarea" | "date" | "url" | "integer" | "decimal" | "checkbox" | "select" | "file";
   required: boolean;
   nullable: boolean;
   max_length?: number;
@@ -26,14 +26,35 @@ type Field = {
 
 type SubmissionTable = { name: string; fields: Field[] };
 type Submission = SubmissionRecord;
+type PendingAttachment = { file: File; documentType?: string };
 
 const EMPTY_VALUE = "";
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const ADVISORY_SUPPORT_TYPES = [
+  "TNA/Request",
+  "Program",
+  "Pictures",
+  "Certificate",
+  "Attendance Sheet",
+  "Evaluation",
+  "Other",
+];
+const EXTENSION_PROGRAM_ATTACHMENT_TYPES = ["MOA", "Board Resolution"];
+const TRAINING_SUPPORT_TYPES = [
+  "TNA/FGD/Brainstorming Request",
+  "Program",
+  "Pictures",
+  "Certificate",
+  "Attendance Sheet",
+  "Evaluation",
+];
 
 function submissionFields(table: string, fields: Field[]) {
   const hasProgramStatus = table === "extension_programs" || table === "extension_projects";
   return fields
-    .filter(({ name }) => name !== "drive_id" && name !== "drive_view_url")
+    .filter(({ name }) => name !== "drive_id" && name !== "drive_view_url" &&
+      !(["adopters_engaged", "student_involvement", "viable_demo_projects"].includes(table) && name === "attachment") &&
+      !(["advisory_services", "trainings"].includes(table) && name === "support_docs"))
     .map((field): Field => {
       if (table === "adopters_engaged" && field.name === "is_profitable_enterprise") {
         return { ...field, kind: "text", max_length: 255, default: "" };
@@ -56,14 +77,100 @@ function tableLabel(name: string) {
 }
 
 function submissionFieldLabel(table: string, field: string) {
-  const adopterLabels: Record<string, string> = {
+  const labels: Record<string, string> = table === "adopters_engaged" ? {
     adopter_name: "Name of Adopter",
     training_name: "Name of Training",
     training_date: "Date",
     is_profitable_enterprise: "Profitable Enterprise",
     net_income: "Net Income",
-  };
-  return table === "adopters_engaged" ? adopterLabels[field] ?? friendlyLabel(field) : friendlyLabel(field);
+  } : table === "viable_demo_projects" ? {
+    demo_project_name: "Name of Demo project",
+    annual_roi: "Annual ROI",
+    irr: "Internal Rate of Return",
+  } : table === "advisory_services" ? {
+    title: "Title/Type of Consultancy/Advisory Services Rendered",
+    venue: "Place/Venue",
+    service_date: "Date",
+    clients_served: "No. of clients served with technical advice",
+    clients_surveyed: "No. of surveyed clients served with technical advice",
+    advisory_rating_1: "1",
+    advisory_rating_2: "2",
+    advisory_rating_3: "3",
+    advisory_rating_4: "4",
+    advisory_rating_5: "5",
+    timeliness_rating_1: "1",
+    timeliness_rating_2: "2",
+    timeliness_rating_3: "3",
+    timeliness_rating_4: "4",
+    timeliness_rating_5: "5",
+    remarks: "Remarks",
+  } : table === "awards_recognitions" ? {
+    presenter_name: "Name of Presenter",
+    authors: "Authors",
+    event_title: "Title of Event",
+    awarding_body: "Awarding Body/Agency",
+    award_date: "Date",
+    place: "Place",
+    award_title: "Title of Award/Recognition",
+    scope: "Local/Regional/National/International",
+    support_link: "Link to Support (post or any links)",
+  } : table === "extension_programs" ? {
+    program_name: "Name of Program",
+    description: "Description of your Extension Program",
+    date_ended: "Date if program has ended",
+  } : table === "extension_projects" ? {
+    mandated_priority_program: "Mandated/Priority Programs/Academic Program",
+    project_name: "Name of Extension Program/Project",
+    partner_agencies: "Name of Partner Agencies involved in the Program/Projects (LGU, Community, Industry, SMEs, NGOs)",
+    scope: "Is it International, National, Regional, Local?",
+    start_date: "Start Date",
+    date_ended: "Date if Project has Ended",
+  } : table === "extension_publications" ? {
+    title: "Title",
+    authors: "Author(s) (COMPLETE NAME, last name, Given name, M.I.)",
+    is_utilized: "Utilized",
+    is_published: "Published",
+    date_published: "Date Published",
+  } : table === "seminars_attended" ? {
+    title: "Title of Training/Seminar",
+    training_type: "Type of Training/Seminar",
+    participants: "Name of Participants",
+    date_attended: "Date",
+    place: "Place",
+  } : table === "student_involvement" ? {
+    student_name: "Name of Students",
+    department: "Department",
+    expertise_skill: "Expertise/ Skill",
+    extension_hours: "No. of Hours Devoted to Extension",
+  } : table === "trainings" ? {
+    title: "Title of Training Conducted",
+    venue: "Place/Venue",
+    date_from: "Date From (MM/DD/YYYY)",
+    date_to: "Date To (MM/DD/YYYY)",
+    duration: "Duration",
+    persons_trained: "No. of persons trained",
+    persons_trained_weighted: "No. of persons trained WEIGHTED by length of training (see legend for weights; indicate formula)",
+    weight_persons_trained: "No. of persons trained WEIGHTED by length of training (see legend for weights; indicate formula)",
+    trainees_surveyed: "No. of trainees surveyed",
+    course_rating_1: "1",
+    course_rating_2: "2",
+    course_rating_3: "3 Good",
+    course_rating_4: "4 Better",
+    course_rating_5: "5 Best",
+    timeliness_rating_1: "1",
+    timeliness_rating_2: "2",
+    timeliness_rating_3: "3 Good",
+    timeliness_rating_4: "4 Better",
+    timeliness_rating_5: "5 Best",
+    remarks: "REMARKS",
+  } : table === "faculty_involvement" ? {
+    faculty_name: "Name of Faculty",
+    department: "Department",
+    competency: "Competency/ies/Expertise/ Skill (Please enumerate)",
+    competency_area_level: "Area and Level of competency-ies",
+    extension_hours: "No. of Hours Devoted to Extension",
+  } : {};
+  return labels[field] ?? friendlyLabel(field);
 }
 
 export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
@@ -80,8 +187,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const quarterFilter = reportingPeriod?.quarter ?? standaloneQuarterFilter;
   const [user, setUser] = useState<User | null>(null);
   const [values, setValues] = useState<Record<string, string | number | boolean>>({});
-  const [attachments, setAttachments] = useState<File[]>([]);
-  const [replacements, setReplacements] = useState<Record<string, File>>({});
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [replacements, setReplacements] = useState<Record<string, PendingAttachment>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
   const [endDateEdit, setEndDateEdit] = useState<{ id: number; value: string } | null>(null);
   const [endDateError, setEndDateError] = useState("");
@@ -130,6 +237,10 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   }, [refresh]);
 
   const fields = useMemo(() => definition ? submissionFields(definition.name, definition.fields) : [], [definition]);
+  const attachmentDocumentTypes = table === "advisory_services" ? ADVISORY_SUPPORT_TYPES
+    : table === "extension_programs" ? EXTENSION_PROGRAM_ATTACHMENT_TYPES
+      : table === "trainings" ? TRAINING_SUPPORT_TYPES
+      : [];
   const missingFields = fields.filter(({ name, required }) =>
     required && name !== "quarter_id" && !String(values[name] ?? "").trim()
   );
@@ -140,7 +251,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     (submitBlocked || saveError) && submitMessageId,
   ].filter(Boolean).join(" ") || undefined;
   const visibleRows = quarterFilter ? rows.filter((row) => String(row.quarter_id) === quarterFilter) : rows;
-  const columns = Object.keys(rows[0] ?? {}).filter((column) => !["drive_id", "drive_view_url", "attachments"].includes(column));
+  const columns = Object.keys(rows[0] ?? {}).filter((column) =>
+    !["drive_id", "drive_view_url", "attachments"].includes(column) &&
+    !(["advisory_services", "trainings"].includes(table) && column === "support_docs")
+  );
+  const hasAttachmentColumn = fields.some((field) => field.kind === "file") &&
+    (table !== "awards_recognitions" || rows.some(hasSubmissionAttachments));
   const editingSubmission = rows.find((row) => Number(row.submission_id) === editingId);
   const statusChoices = fields.find(({ name }) => name === "status")?.choices;
   const savedStatus = editingSubmission?.status;
@@ -154,13 +270,13 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
     setValues((current) => ({ ...current, [name]: value }));
   }
 
-  function stageUploads(files: File[], changed: Record<string, File>) {
+  function stageUploads(files: PendingAttachment[], changed: Record<string, PendingAttachment>) {
     const pending = [...files, ...Object.values(changed)];
-    if (pending.some((file) => !/\.pdf$/i.test(file.name))) {
+    if (table !== "extension_publications" && pending.some(({ file }) => !/\.pdf$/i.test(file.name))) {
       setError("Choose PDF files only.");
       return;
     }
-    if (pending.reduce((sum, file) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES) {
+    if (pending.reduce((sum, { file }) => sum + file.size, 0) > MAX_ATTACHMENT_BYTES) {
       setError("Selected PDFs must be 20 MB or smaller in total.");
       return;
     }
@@ -230,8 +346,14 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
           : text);
       }
       if (reportingPeriod && editingId === null) body.set("quarter_id", reportingPeriod.quarter);
-      for (const file of attachments) body.append("attachment", file);
-      for (const [id, file] of Object.entries(replacements)) body.append(`replace_attachment_${id}`, file);
+      attachments.forEach(({ file, documentType }, index) => {
+        body.append("attachment", file);
+        if (attachmentDocumentTypes.length) body.append(`attachment_document_type_${index}`, documentType ?? "");
+      });
+      for (const [id, { file, documentType }] of Object.entries(replacements)) {
+        body.append(`replace_attachment_${id}`, file);
+        if (attachmentDocumentTypes.length) body.append(`replace_attachment_document_type_${id}`, documentType ?? "");
+      }
       await api(path, {
         method: editingId === null ? "POST" : "PATCH",
         body,
@@ -330,30 +452,85 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   if (reportingPeriod && field.name === "quarter_id") return null;
                   const value = values[field.name] ?? EMPTY_VALUE;
                   if (field.kind === "file") {
+                    if (table === "awards_recognitions") {
+                      return savedAttachments.length > 0 ? (
+                        <div key={field.name} className="space-y-2 sm:col-span-2">
+                          <p className="text-sm font-medium text-slate-800">Previously uploaded support PDFs</p>
+                          <ul className="grid gap-1 text-sm">
+                            {savedAttachments.map((item) => (
+                              <li key={item.key}><AttachmentPreviewButton item={item} /></li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null;
+                    }
                     return (
                       <div key={field.name} className="space-y-2 sm:col-span-2">
                         <label className="block text-sm font-medium text-slate-800">
-                          <span className="mb-1.5 block">Add supporting PDFs</span>
+                          <span className="mb-1.5 block">
+                            {table === "trainings" ? "Support Docs"
+                                : table === "seminars_attended" || table === "student_involvement" ? "Attachments"
+                                : table === "extension_publications" ? "Supporting attachments"
+                                : table === "advisory_services" ? "Support Docs"
+                              : table === "extension_programs" ? "MOA and Board Resolution"
+                                  : table === "extension_projects" ? "MOA PDF attachments"
+                                    : table === "faculty_involvement" ? "Attachments"
+                                : "Add supporting PDFs"}
+                          </span>
                           <input
                             name="attachment"
                             type="file"
                             multiple
-                            accept=".pdf,application/pdf"
+                            accept={table === "extension_publications" ? undefined : ".pdf,application/pdf"}
                             disabled={saving}
                             onChange={(event) => {
                               const selected = Array.from(event.currentTarget.files ?? []);
                               event.currentTarget.value = "";
-                              if (selected.length) stageUploads([...attachments, ...selected], replacements);
+                              if (selected.length) {
+                                stageUploads([
+                                  ...attachments,
+                                  ...selected.map((file) => ({
+                                    file,
+                                    documentType: attachmentDocumentTypes.length ? "" : undefined,
+                                  })),
+                                ], replacements);
+                              }
                             }}
                             className="file-input file-input-bordered w-full"
                           />
                         </label>
-                        <p className="text-xs text-slate-500">PDF only. You can add more than one file, up to 20 MB in total per save.</p>
+                        <p className="text-xs text-slate-500">
+                          {table === "trainings"
+                            ? "Choose a document type for each PDF. You can add multiple attachments, up to 20 MB in total per save."
+                            : table === "extension_publications"
+                            ? "PDF, image, or other file types accepted. You can add multiple attachments, up to 20 MB in total per save."
+                            : table === "seminars_attended"
+                              ? "PDF only. You can add multiple attachments, up to 20 MB in total per save."
+                            : `${attachmentDocumentTypes.length ? "Choose a document type for each PDF. " : ""}PDF only. You can add more than one file, up to 20 MB in total per save.`}
+                        </p>
                         {attachments.length > 0 && (
                           <ul className="grid gap-1 text-sm">
-                            {attachments.map((file, index) => (
+                            {attachments.map(({ file, documentType }, index) => (
                               <li key={index} className="flex flex-wrap items-center gap-2">
                                 <span className="[overflow-wrap:anywhere]">{file.name}</span>
+                                {attachmentDocumentTypes.length > 0 && (
+                                  <label className="flex items-center gap-2">
+                                    <span className="sr-only">Document type for {file.name}</span>
+                                    <select
+                                      required
+                                      aria-label={`Document type for ${file.name}`}
+                                      value={documentType ?? ""}
+                                      disabled={saving}
+                                      onChange={(event) => setAttachments((current) => current.map((item, i) =>
+                                        i === index ? { ...item, documentType: event.target.value } : item
+                                      ))}
+                                      className="select select-bordered select-sm"
+                                    >
+                                      <option value="">Choose document type</option>
+                                      {attachmentDocumentTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                                    </select>
+                                  </label>
+                                )}
                                 <button type="button" disabled={saving} aria-label={`Remove ${file.name}`}
                                   className="text-blue-700 underline"
                                   onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>
@@ -365,7 +542,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                         )}
                         {savedAttachments.length > 0 && (
                           <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium text-slate-800">Saved attachments</legend>
+                            <legend className="text-sm font-medium text-slate-800">
+                              {table === "trainings" || table === "advisory_services" ? "Saved support docs"
+                                : table === "extension_programs" ? "Saved MOA and Board Resolution"
+                                  : table === "extension_projects" ? "Saved MOA PDFs"
+                                  : "Saved attachments"}
+                            </legend>
                             <ol className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-slate-50">
                               {savedAttachments.map((item) => {
                                 const { key, number, name } = item;
@@ -375,7 +557,26 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                                       <span className="mr-2 font-semibold tabular-nums text-slate-700">{number}.</span>
                                       <AttachmentPreviewButton item={item} />
                                       {replacements[key] && (
-                                        <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].name}</p>
+                                        <p className="mt-1 text-slate-700">Replacement on save: {replacements[key].file.name}</p>
+                                      )}
+                                      {attachmentDocumentTypes.length > 0 && replacements[key] && (
+                                        <label className="mt-2 flex items-center gap-2 text-sm">
+                                          <span>Document type</span>
+                                          <select
+                                            required
+                                            aria-label={`Document type for replacement ${name}`}
+                                            value={replacements[key].documentType ?? ""}
+                                            disabled={saving}
+                                            onChange={(event) => stageUploads(attachments, {
+                                              ...replacements,
+                                              [key]: { ...replacements[key], documentType: event.target.value },
+                                            })}
+                                            className="select select-bordered select-sm"
+                                          >
+                                            <option value="">Choose document type</option>
+                                            {attachmentDocumentTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                                          </select>
+                                        </label>
                                       )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
@@ -391,12 +592,19 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                                       )}
                                       <label className="btn btn-xs btn-outline cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-700">
                                         Replace PDF {number}
-                                        <input type="file" className="sr-only" accept=".pdf,application/pdf" disabled={saving}
+                                        <input
+                                          type="file"
+                                          className="sr-only"
+                                          accept={table === "extension_publications" ? undefined : ".pdf,application/pdf"}
+                                          disabled={saving}
                                           aria-label={`Replace PDF ${number}: ${name}`}
                                           onChange={(event) => {
                                             const file = event.currentTarget.files?.[0];
                                             event.currentTarget.value = "";
-                                            if (file) stageUploads(attachments, { ...replacements, [key]: file });
+                                            if (file) stageUploads(attachments, {
+                                              ...replacements,
+                                              [key]: { file, documentType: item.documentType ?? "" },
+                                            });
                                           }}
                                         />
                                       </label>
@@ -421,7 +629,9 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   if (field.name === "authors") {
                     const authors = String(value).split(/\r?\n/);
                     return (
-                      <fieldset key={field.name} className="min-w-0 space-y-2 sm:col-span-2">
+                      <fieldset key={field.name} className={table === "awards_recognitions"
+                        ? "min-w-0 space-y-2"
+                        : "min-w-0 space-y-2 sm:col-span-2"}>
                         <legend className="mb-1.5 text-sm font-medium text-slate-800">
                           {label}{field.required ? <span aria-hidden="true"> *</span> : null}
                         </legend>
@@ -482,12 +692,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     );
                   }
                   return (
-                    <label key={field.name} className={field.kind === "textarea" || (table === "adopters_engaged" && field.name === "adopter_name") ? "sm:col-span-2" : ""}>
+                    <label key={field.name} className={field.kind === "textarea" ||
+                      (table === "adopters_engaged" && field.name === "adopter_name") ||
+                      (table === "advisory_services" && field.name === "title") ||
+                      (table === "awards_recognitions" && field.name === "support_link") ? "sm:col-span-2" : ""}>
                       <span className="mb-1.5 block text-sm font-medium text-slate-800">
                         {label}{field.required ? <span aria-hidden="true"> *</span> : null}
-                        {table === "extension_programs" && field.name === "date_ended" && (
-                          <span className="ml-1 font-normal text-slate-600">(optional)</span>
-                        )}
                       </span>
                       {field.kind === "textarea" ? (
                         <textarea
@@ -532,7 +742,9 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                         <input
                           name={field.name}
                           {...fieldErrorProps}
-                          type={field.kind === "integer" || field.kind === "decimal" ? "number" : field.kind}
+                          type={field.kind === "url" ? "text"
+                            : field.kind === "integer" || field.kind === "decimal" ? "number" : field.kind}
+                          placeholder={field.kind === "url" ? "Paste post or support link" : undefined}
                           step={field.kind === "integer" ? "1" : field.kind === "decimal" ? "any" : undefined}
                           value={String(value)}
                           required={field.required}
@@ -545,7 +757,214 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     </label>
                   );
                   };
+                  const renderAdvisoryRatingGroup = (name: "advisory_rating" | "timeliness_rating", title: string) => (
+                    <fieldset key={name} className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 sm:col-span-2">
+                      <legend className="px-1 text-sm font-semibold text-blue-900">{title}</legend>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        {fields.filter(({ name: fieldName }) => fieldName.startsWith(`${name}_`)).map(renderField)}
+                      </div>
+                    </fieldset>
+                  );
+                  const renderTrainingRatingGroup = (name: "course_rating" | "timeliness_rating", title: string) => (
+                    <fieldset key={name} className="min-w-0 space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-4 sm:col-span-2">
+                      <legend className="px-1 text-sm font-semibold text-blue-900">{title}</legend>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        {fields.filter(({ name: fieldName }) => fieldName.startsWith(`${name}_`)).map(renderField)}
+                      </div>
+                    </fieldset>
+                  );
+                  const renderFieldCard = (key: string, title: string, names: string[]) => (
+                    <section key={key} className="workspace-panel min-w-0 space-y-4 p-4 sm:col-span-2">
+                      <h3 className="text-sm font-semibold text-slate-950">{title}</h3>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {fields.filter(({ name }) => names.includes(name)).map(renderField)}
+                      </div>
+                    </section>
+                  );
                   return fields.map((field) => {
+                    if (table === "awards_recognitions") {
+                      if (field.name === "presenter_name") {
+                        return renderFieldCard("presenter-details", "Presenter information", ["presenter_name", "authors"]);
+                      }
+                      if (field.name === "event_title") {
+                        return renderFieldCard("event-details", "Event details", ["event_title", "awarding_body", "award_date", "place"]);
+                      }
+                      if (field.name === "award_title") {
+                        return renderFieldCard("award-details", "Award details", ["award_title", "scope", "support_link", "attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "extension_programs") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "program_name") {
+                        return renderFieldCard("program-information", "Program information", ["program_name", "description"]);
+                      }
+                      if (field.name === "date_started") {
+                        return renderFieldCard("program-status", "Dates and status", ["date_started", "status", "date_ended"]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("program-documents", "Supporting documents", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "extension_projects") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "mandated_priority_program") {
+                        return renderFieldCard("program-and-partners", "Program and partners", [
+                          "mandated_priority_program",
+                          "project_name",
+                          "partner_agencies",
+                        ]);
+                      }
+                      if (field.name === "scope") {
+                        return renderFieldCard("project-details", "Project details", [
+                          "scope",
+                          "start_date",
+                          "status",
+                          "date_ended",
+                        ]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("moa-documents", "MOA attachment", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "extension_publications") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "title") {
+                        return renderFieldCard("iec-publication-details", "Publication details", [
+                          "title",
+                          "authors",
+                          "date_published",
+                        ]);
+                      }
+                      if (field.name === "is_utilized") {
+                        return renderFieldCard("iec-data", "2025 data only (developed this 2025)", [
+                          "is_utilized",
+                          "is_published",
+                        ]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("iec-attachments", "Supporting attachments", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "trainings") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "title") {
+                        return renderFieldCard("training-information", "Training information", [
+                          "title",
+                          "venue",
+                          "date_from",
+                          "date_to",
+                          "duration",
+                          "persons_trained",
+                          "trainees_surveyed",
+                        ]);
+                      }
+                      if (field.name === "course_rating_1") {
+                        return renderTrainingRatingGroup(
+                          "course_rating",
+                          "Number of clients who rate the Training Course as",
+                        );
+                      }
+                      if (field.name === "timeliness_rating_1") {
+                        return renderTrainingRatingGroup(
+                          "timeliness_rating",
+                          "Number of clients trained who rate TIMELINESS of service delivery as",
+                        );
+                      }
+                      if (field.name === "remarks") {
+                        return renderFieldCard("training-remarks", "Remarks", ["remarks"]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("training-support-docs", "Support Docs", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "seminars_attended") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "title") {
+                        return renderFieldCard("seminar-details", "Training & Seminar information", [
+                          "title",
+                          "training_type",
+                          "participants",
+                          "date_attended",
+                          "place",
+                        ]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("seminar-attachments", "Attachments", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "student_involvement") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "student_name") {
+                        return renderFieldCard("student-involvement", "Student Involvement", [
+                          "student_name",
+                          "department",
+                          "expertise_skill",
+                          "extension_hours",
+                        ]);
+                      }
+                      return null;
+                    }
+                    if (table === "faculty_involvement") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "faculty_name") {
+                        return renderFieldCard("faculty-involvement", "Percentage of Faculty Involvement", [
+                          "faculty_name",
+                          "department",
+                          "competency",
+                          "competency_area_level",
+                          "extension_hours",
+                        ]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("faculty-attachments", "Attachments", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "extension_publications") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "title") {
+                        return renderFieldCard("publication-details", "Publication details", [
+                          "title",
+                          "authors",
+                          "date_published",
+                        ]);
+                      }
+                      if (field.name === "is_utilized") {
+                        return renderFieldCard("publication-year-data", "2025 data only (developed this 2025)", [
+                          "is_utilized",
+                          "is_published",
+                        ]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("publication-attachments", "Supporting attachments", ["attachment"]);
+                      }
+                      return null;
+                    }
+                    if (table === "viable_demo_projects") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "demo_project_name") {
+                        return renderFieldCard("viable-demo-project", "Viable Demo Project", [
+                          "demo_project_name",
+                          "annual_roi",
+                          "irr",
+                        ]);
+                      }
+                      return null;
+                    }
+                    if (table === "advisory_services" && field.name === "advisory_rating_1") {
+                      return renderAdvisoryRatingGroup("advisory_rating", "Advisory rating — number of clients by rating");
+                    }
+                    if (table === "advisory_services" && field.name.startsWith("advisory_rating_")) return null;
+                    if (table === "advisory_services" && field.name === "timeliness_rating_1") {
+                      return renderAdvisoryRatingGroup("timeliness_rating", "Timeliness rating — number of clients by rating");
+                    }
+                    if (table === "advisory_services" && field.name.startsWith("timeliness_rating_")) return null;
                     if (table !== "adopters_engaged" || field.name !== "training_name") {
                       return field.name === "training_date" && table === "adopters_engaged" ? null : renderField(field);
                     }
@@ -622,7 +1041,9 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           ) : column === "training_date" ? null : (
                             <th key={column} scope="col" rowSpan={2} className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>
                           ))}
-                          {fields.some((field) => field.kind === "file") ? <th scope="col" rowSpan={2} className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
+                          {fields.some((field) => field.kind === "file") ? (
+                            <th scope="col" rowSpan={2} className="whitespace-nowrap font-semibold">Supporting attachments</th>
+                          ) : null}
                           {user?.role === "Staff" ? <th scope="col" rowSpan={2} className="font-semibold">Actions</th> : null}
                         </tr>
                         <tr>
@@ -632,8 +1053,27 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       </>
                     ) : (
                       <tr>
-                        {columns.map((column) => <th key={column} scope="col" className="whitespace-nowrap font-semibold">{friendlyLabel(column)}</th>)}
-                        {fields.some((field) => field.kind === "file") ? <th scope="col" className="whitespace-nowrap font-semibold">Supporting attachments</th> : null}
+                        {columns.map((column) => (
+                          <th key={column} scope="col" className="whitespace-nowrap font-semibold">
+                            {table === "extension_programs" || table === "extension_projects" ||
+                              table === "extension_publications" || table === "faculty_involvement" ||
+                              table === "seminars_attended" || table === "student_involvement" ||
+                              table === "trainings" || table === "viable_demo_projects"
+                              ? submissionFieldLabel(table, column)
+                              : friendlyLabel(column)}
+                          </th>
+                        ))}
+                        {hasAttachmentColumn ? (
+                          <th scope="col" className="whitespace-nowrap font-semibold">
+                            {table === "trainings" || table === "advisory_services" ? "Support Docs"
+                              : table === "extension_programs" ? "MOA and Board Resolution"
+                                : table === "extension_projects" ? "MOA PDF attachments"
+                                  : table === "awards_recognitions" ? "Previously uploaded support PDFs"
+                                        : table === "faculty_involvement" || table === "seminars_attended" ||
+                                          table === "student_involvement" ? "Attachments"
+                                      : "Supporting attachments"}
+                          </th>
+                        ) : null}
                         {user?.role === "Staff" ? <th scope="col" className="font-semibold">Actions</th> : null}
                       </tr>
                     )}
@@ -651,7 +1091,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                                 </div>
                               </td>
                             ))}
-                          {fields.some((field) => field.kind === "file") ? (
+                          {hasAttachmentColumn ? (
                             <td>
                               {hasSubmissionAttachments(row)
                                 ? <SubmissionAttachmentLinks table={table} submissionId={submissionId} row={row} />

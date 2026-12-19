@@ -3,6 +3,21 @@
 import { useEffect, useId, useRef } from "react";
 import { cellValue } from "./table-labels";
 
+function safeHttpHref(value: string) {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.hostname &&
+      !url.username &&
+      !url.password
+    ) return url.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function FullTextPreview({ excerpt, text }: { excerpt: string; text: string }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,6 +81,13 @@ function FullTextPreview({ excerpt, text }: { excerpt: string; text: string }) {
 }
 
 export default function SubmissionTextCell({ field, value }: { field: string; value: unknown }) {
+  if (field === "support_link" && typeof value === "string") {
+    const href = safeHttpHref(value);
+    if (href) {
+      return <a href={href} target="_blank" rel="noreferrer" className="break-all text-blue-700 underline underline-offset-2">{value}</a>;
+    }
+  }
+
   const limit = field === "program_name" ? 64 : field === "description" ? 100 : 0;
   if (!limit || typeof value !== "string") return cellValue(value);
 

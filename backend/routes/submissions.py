@@ -1,13 +1,15 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import os
 import re
+from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, g, jsonify, request
 from werkzeug.utils import secure_filename
 
 from backend.auth import authenticated
 from backend.db import db
-from backend.drive import REFERENCE_PREFIX, trash_pdf, upload_pdfs
+from backend.drive import REFERENCE_PREFIX, trash_attachment, upload_attachments
 from backend.routes.lookups import campus_column, quarter_options
 
 
@@ -36,6 +38,9 @@ def field(name, kind, *, required=False, nullable=True, max_length=None,
 
 def text(name, max_length, *, required=False):
     return field(name, "text", required=required, nullable=not required, max_length=max_length)
+
+def url_field(name, max_length, *, required=False):
+    return field(name, "url", required=required, nullable=not required, max_length=max_length)
 
 
 def textarea(name, *, required=False):
@@ -93,6 +98,7 @@ FORM_FIELDS = {
         text("place", 255),
         text("award_title", 500, required=True),
         enum_field("scope", ["Local", "Regional", "National", "International"]),
+        url_field("support_link", 2048),
     ],
     "extension_programs": [
         text("program_name", 255, required=True),
@@ -158,7 +164,11 @@ FORM_FIELDS = {
 }
 
 TABLE_FIELDS = {
-    table: [field("quarter_id", "integer", required=True, nullable=False), *fields, field("attachment", "file")]
+    table: [
+        field("quarter_id", "integer", required=True, nullable=False),
+        *fields,
+        *([] if table in {"adopters_engaged", "student_involvement", "viable_demo_projects"} else [field("attachment", "file")]),
+    ]
     for table, fields in FORM_FIELDS.items()
 }
 EDITABLE_FIELDS = {
@@ -168,6 +178,29 @@ EDITABLE_FIELDS = {
 REVIEW_DECISIONS = ("Hold", "Accepted", "Rejected")
 DECISIONS = ("Pending", *REVIEW_DECISIONS)
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+ADVISORY_SUPPORT_TYPES = (
+    "TNA/Request",
+    "Program",
+    "Pictures",
+    "Certificate",
+    "Attendance Sheet",
+    "Evaluation",
+    "Other",
+)
+EXTENSION_PROGRAM_ATTACHMENT_TYPES = ("MOA", "Board Resolution")
+TRAINING_SUPPORT_TYPES = (
+    "TNA/FGD/Brainstorming Request",
+    "Program",
+    "Pictures",
+    "Certificate",
+    "Attendance Sheet",
+    "Evaluation",
+)
+ATTACHMENT_DOCUMENT_TYPES = {
+    "advisory_services": ADVISORY_SUPPORT_TYPES,
+    "extension_programs": EXTENSION_PROGRAM_ATTACHMENT_TYPES,
+    "trainings": TRAINING_SUPPORT_TYPES,
+}
 ATTACHMENT_FOLDERS = {
     "adopters_engaged": ("Adopters", "adopter_name"),
     "advisory_services": ("Advisory", "title"),
@@ -178,7 +211,7 @@ ATTACHMENT_FOLDERS = {
     "faculty_involvement": ("Faculty Involvement", "faculty_name"),
     "seminars_attended": ("Training & Seminars", "title"),
     "student_involvement": ("Students Involvement", "student_name"),
-    "trainings": ("Training Final", "title"),
+    "trainings": ("Data on Trainings/ Extension", "title"),
     "viable_demo_projects": ("Viable Demo Project", "demo_project_name"),
 }
 
@@ -243,6 +276,24 @@ def clean_payload(data, table_name, *, require_fields):
                 abort(400, f"{name} must be {item['max_length']} characters or fewer.")
             elif item["kind"] == "textarea" and len(value.encode("utf-8")) > 65535:
                 abort(400, f"{name} is too long.")
+        elif item["kind"] == "url":
+            if not isinstance(value, str):
+                abort(400, f"Enter a valid link for {name}.")
+            value = value.strip()
+            try:
+                parsed = urlsplit(value)
+                parsed.port
+            except ValueError:
+                abort(400, f"Enter a valid HTTP or HTTPS link for {name}.")
+            if (
+                len(value) > item["max_length"]
+                or any(char.isspace() for char in value)
+                or parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+            ):
+                abort(400, f"Enter a valid HTTP or HTTPS link for {name}.")
         elif item["kind"] == "select":
             if value not in item["choices"]:
                 abort(400, f"Choose a valid value for {name}.")
@@ -296,36 +347,62 @@ def validate_quarter(cursor, quarter_id):
     return quarter
 
 
-def submission_payload():
+def submission_payload(table_name):
     if request.mimetype != "multipart/form-data":
         return request.get_json(silent=True), []
-    # Allow space for the multipart headers and form fields above the PDF size limit.
+    # Allow space for the multipart headers and form fields above the attachment size limit.
     request.max_content_length = MAX_ATTACHMENT_BYTES + 1024 * 1024
     uploads = []
+    if request.files and not any(
+        item["kind"] == "file" for item in TABLE_FIELDS[table_name]
+    ):
+        abort(400, "Attachments are not supported for this submission type.")
     total_size = 0
     targets = set()
+    attachment_index = 0
+    data = request.form.to_dict()
     for field_name, upload in request.files.items(multi=True):
-        if not upload.filename:
-            continue
-        target = None
-        if field_name != "attachment":
+        if field_name == "attachment":
+            target = None
+            metadata_key = f"attachment_document_type_{attachment_index}"
+            attachment_index += 1
+        else:
             match = re.fullmatch(r"replace_attachment_(legacy|[1-9][0-9]{0,19})", field_name)
             if not match:
                 abort(400, "Choose a valid attachment to replace.")
             value = match.group(1)
             target = value if value == "legacy" else int(value)
             if target in targets or (isinstance(target, int) and target > 2**64 - 1):
-                abort(400, "Choose one replacement PDF per attachment.")
+                abort(400, "Choose one replacement file per saved attachment.")
             targets.add(target)
+            metadata_key = f"replace_attachment_document_type_{target}"
+
+        document_type = data.pop(metadata_key, None)
+        if not upload.filename:
+            continue
+        if table_name == "awards_recognitions":
+            abort(400, "Provide a support link instead of uploading an attachment.")
+        allowed_types = ATTACHMENT_DOCUMENT_TYPES.get(table_name)
+        if allowed_types and document_type not in allowed_types:
+            abort(400, "Choose a document type for each PDF.")
+        if not allowed_types and document_type is not None:
+            abort(400, "Document types are not supported for this submission type.")
         filename = secure_filename(upload.filename)
-        if not filename.lower().endswith(".pdf") or upload.stream.read(5) != b"%PDF-":
-            abort(400, "Choose valid PDF attachments.")
+        if not filename:
+            abort(400, "Choose a file with a valid name.")
+        if table_name != "extension_publications":
+            if not filename.lower().endswith(".pdf") or upload.stream.read(5) != b"%PDF-":
+                abort(400, "Choose valid PDF attachments.")
+            filename = f"{filename[:-4][:176]}.pdf"
+        elif len(filename) > 255:
+            stem, extension = os.path.splitext(filename)
+            filename = f"{stem[:max(1, 255 - len(extension))]}{extension[:254]}"
         total_size += upload.stream.seek(0, 2)
         if total_size > MAX_ATTACHMENT_BYTES:
-            abort(413, "Selected PDFs must be 20 MB or smaller in total.")
+            abort(413, "Selected attachments must be 20 MB or smaller in total.")
         upload.stream.seek(0)
-        uploads.append((target, upload.stream, f"{filename[:-4][:176]}.pdf"))
-    return request.form.to_dict(), uploads
+        uploads.append((target, upload.stream, filename, document_type))
+    return data, uploads
 
 
 def save_attachments(cursor, uploads, table_name, submission_id, submission, quarter, uploaded_refs):
@@ -342,24 +419,24 @@ def save_attachments(cursor, uploads, table_name, submission_id, submission, qua
     submission_key = f"{table_name}:{submission_id}"
     folders = (campus["campus"], label, form_name)
 
-    files = [(stream, f"{submission_id} - {name}") for _, stream, name in uploads]
-    for (target, _, name), reference in zip(uploads, upload_pdfs(files, folders, folder_name, submission_key), strict=True):
+    files = [(stream, f"{submission_id} - {name}") for _, stream, name, _ in uploads]
+    for (target, _, name, document_type), reference in zip(uploads, upload_attachments(files, folders, folder_name, submission_key), strict=True):
         uploaded_refs.append(reference)
         drive_id = reference.removeprefix(REFERENCE_PREFIX)
         drive_url = f"https://drive.google.com/file/d/{drive_id}/view"
         if isinstance(target, int):
             cursor.execute(
-                """UPDATE submission_attachments SET filename = %s, storage_reference = %s,
-                       drive_id = %s, drive_view_url = %s
+                """UPDATE submission_attachments SET filename = %s, document_type = %s,
+                       storage_reference = %s, drive_id = %s, drive_view_url = %s
                    WHERE submission_type = %s AND submission_id = %s AND id = %s""",
-                (name, reference, drive_id, drive_url, table_name, submission_id, target),
+                (name, document_type, reference, drive_id, drive_url, table_name, submission_id, target),
             )
         else:
             cursor.execute(
                 """INSERT INTO submission_attachments
-                       (submission_type, submission_id, filename, storage_reference, drive_id, drive_view_url)
-                   VALUES (%s, %s, %s, %s, %s, %s)""",
-                (table_name, submission_id, name, reference, drive_id, drive_url),
+                       (submission_type, submission_id, filename, document_type, storage_reference, drive_id, drive_view_url)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (table_name, submission_id, name, document_type, reference, drive_id, drive_url),
             )
 
 
@@ -396,7 +473,7 @@ def submission_rows(cursor, table_name, status):
         return rows
 
     cursor.execute(
-        f"""SELECT a.id, a.submission_id, a.filename AS name, a.drive_view_url
+        f"""SELECT a.id, a.submission_id, a.filename AS name, a.document_type, a.drive_view_url
             FROM submission_attachments a
             JOIN `{table_name}` s ON s.submission_id = a.submission_id
             WHERE a.submission_type = %s{where.replace(" WHERE ", " AND ", 1)}
@@ -520,8 +597,8 @@ def create_submission(table_name):
     get_table(table_name)
     if g.user["role"] != "Staff":
         abort(403, "Only Staff users can create submissions.")
-    data, uploads = submission_payload()
-    if any(target is not None for target, _, _ in uploads):
+    data, uploads = submission_payload(table_name)
+    if any(target is not None for target, _, _, _ in uploads):
         abort(400, "Save the submission before replacing attachments.")
     payload = clean_payload(data, table_name, require_fields=True)
     columns = ["user_id", *payload]
@@ -556,7 +633,7 @@ def create_submission(table_name):
     except Exception:
         connection.rollback()
         for reference in uploaded_refs:
-            trash_pdf(reference)
+            trash_attachment(reference)
         raise
     return jsonify(submission_id=submission_id), 201
 
@@ -567,9 +644,9 @@ def update_submission(table_name, submission_id):
     get_table(table_name)
     if g.user["role"] != "Staff":
         abort(403, "Only Staff users can edit submissions.")
-    data, uploads = submission_payload()
+    data, uploads = submission_payload(table_name)
     payload = clean_payload(data, table_name, require_fields=False)
-    targets = {target for target, _, _ in uploads if target is not None}
+    targets = {target for target, _, _, _ in uploads if target is not None}
     replaced_refs = []
     if not payload and not uploads:
         abort(400, "Provide at least one field to update.")
@@ -636,10 +713,10 @@ def update_submission(table_name, submission_id):
     except Exception:
         connection.rollback()
         for reference in uploaded_refs:
-            trash_pdf(reference)
+            trash_attachment(reference)
         raise
     for reference in replaced_refs:
-        trash_pdf(reference)
+        trash_attachment(reference)
     return "", 204
 
 
@@ -682,8 +759,8 @@ def delete_submission(table_name, submission_id):
         )
     connection.commit()
     for reference in attached_refs:
-        trash_pdf(reference)
-    trash_pdf(row.get("drive_view_url"))
+        trash_attachment(reference)
+    trash_attachment(row.get("drive_view_url"))
     return "", 204
 
 

@@ -373,6 +373,7 @@ CREATE TABLE IF NOT EXISTS submission_attachments (
   submission_type VARCHAR(64) NOT NULL,
   submission_id BIGINT UNSIGNED NOT NULL,
   filename VARCHAR(255) NOT NULL,
+  document_type VARCHAR(64) NULL,
   storage_reference VARCHAR(500) NOT NULL,
   drive_id VARCHAR(255) NULL,
   drive_view_url VARCHAR(500) NULL,
