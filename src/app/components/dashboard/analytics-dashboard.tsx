@@ -10,26 +10,40 @@ import { LoadingSkeleton, Skeleton } from "../loading-skeleton";
 import styles from "./dashboard.module.css";
 
 const tiles = [
-  ["Submitted trainings", FileText, "submitted"],
+  ["Submitted forms", FileText, "submitted"],
   ["Pending review", Clock3, "pending"],
   ["On hold", Clock3, "hold"],
-  ["Approved trainings", Check, "approved"],
-  ["Rejected trainings", X, "rejected"],
+  ["Accepted submissions", Check, "approved"],
+  ["Rejected submissions", X, "rejected"],
   ["Training days", CalendarDays, "training_days"],
   ["Trainees", UsersRound, "trainees"],
   ["Weighted trainees", GraduationCap, "weighted_trainees"],
   ["Trainees surveyed", UsersRound, "surveyed"],
   ["Quality rating / 5", Star, "quality"],
   ["Timeliness rating / 5", Clock3, "timeliness"],
-  ["Supporting documents", Database, "supporting_documents"],
+  ["Training supporting documents", Database, "supporting_documents"],
 ] as const;
 const tones = [["#def4fd", "#0047ab"], ["#ffebd7", "#a75209"], ["#ddf7e5", "#147845"], ["#ecddfc", "#7631c1"], ["#dcf4f5", "#087883"]] as const;
-const statuses = [["Pending", "pending", "#f9a94e"], ["Hold", "hold", "#0047ab"], ["Approved", "approved", "#43be77"], ["Rejected", "rejected", "#9659ee"]] as const;
+const submissionStatuses = [
+  ["Pending", "Pending", "#f9a94e"],
+  ["On hold", "Hold", "#0047ab"],
+  ["Accepted", "Accepted", "#43be77"],
+  ["Rejected", "Rejected", "#9659ee"],
+] as const;
 const numbers = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+type SubmissionStatus = typeof submissionStatuses[number][1];
+type FormSubmissionSummary = { form: string; counts: Record<SubmissionStatus, number> };
+
+const submissionMetricKeys = new Set(["submitted", "pending", "hold", "approved", "rejected"]);
 
 function valueOf(totals: ReportTotals, key: typeof tiles[number][2]) {
   const value = totals[key];
   return typeof value === "number" ? value : value.average;
+}
+
+function isFirstQuarter(option: QuarterOption) {
+  if ("quarter" in option) return option.quarter === 1;
+  return /\b(?:q(?:uarter)?\s*1|1st\s*q(?:uarter)?|first\s*q(?:uarter)?)\b/i.test(option.label);
 }
 
 export default function AnalyticsDashboard({ admin = false, loadingShell = false }: {
@@ -40,13 +54,14 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
   const [selected, setSelected] = useState("");
   const [quarterStatus, setQuarterStatus] = useState("Loading reporting quarters…");
   const [result, setResult] = useState<{ quarter: string; report: TrainingReport | null; status: string } | null>(null);
+  const [submissionResult, setSubmissionResult] = useState<{ quarter: string; forms: FormSubmissionSummary[]; error: string } | null>(null);
   useEffect(() => {
     if (loadingShell) return;
     const controller = new AbortController();
     api<QuarterOption[]>("/quarters", { signal: controller.signal }).then((items) => {
       if (controller.signal.aborted) return;
       setQuarters(items);
-      if (items.length) setSelected(String(items[0].id));
+      if (items.length) setSelected(String((items.find(isFirstQuarter) ?? items[0]).id));
       else setQuarterStatus("No reporting quarters are configured.");
     }).catch((error) => { if (!controller.signal.aborted) setQuarterStatus(error.message); });
     return () => controller.abort();
@@ -63,18 +78,45 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
       });
     return () => controller.abort();
   }, [loadingShell, selected]);
+  useEffect(() => {
+    if (loadingShell || !selected) return;
+    const controller = new AbortController();
+    api<{ forms: FormSubmissionSummary[] }>(`/dashboard/submission-summary?quarter=${encodeURIComponent(selected)}`, { signal: controller.signal })
+      .then(({ forms }) => {
+        if (controller.signal.aborted) return;
+        setSubmissionResult({ quarter: selected, forms, error: "" });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setSubmissionResult({
+            quarter: selected,
+            forms: [],
+            error: error instanceof Error ? error.message : "Unable to load form submissions.",
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [loadingShell, selected]);
 
   const current = result?.quarter === selected ? result : null;
   const report = current?.report ?? null;
+  const currentSubmissionResult = submissionResult?.quarter === selected ? submissionResult : null;
+  const formSummaryLoading = loadingShell || (selected ? !currentSubmissionResult : quarterStatus.startsWith("Loading"));
+  const formSummary = currentSubmissionResult?.forms ?? [];
+  const formSummaryCounts = submissionStatuses.reduce((counts, [, status]) => {
+    counts[status] = formSummary.reduce((total, form) => total + form.counts[status], 0);
+    return counts;
+  }, {} as Record<SubmissionStatus, number>);
+  const totalSubmissions = Object.values(formSummaryCounts).reduce((total, count) => total + count, 0);
   const status = selected ? current?.status ?? "Loading training metrics…" : quarterStatus;
   const loading = loadingShell || (selected ? !current : quarterStatus.startsWith("Loading"));
   const history = report?.history ?? [];
   const max = Math.max(4, Math.ceil(Math.max(0, ...history.map(({ approved }) => approved)) / 4) * 4);
-  const total = report?.totals.submitted ?? 0;
+  const total = totalSubmissions;
   let offset = 0;
-  const segments = statuses.map(([, key, color]) => {
+  const segments = submissionStatuses.map(([, key, color]) => {
     const start = offset;
-    if (total && report) offset += report.totals[key] / total * 100;
+    if (total) offset += formSummaryCounts[key] / total * 100;
     return `${color} ${start}% ${offset}%`;
   });
   const Container = admin ? "section" : "main";
@@ -83,7 +125,7 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
       <header className={styles.header}>
         <div>
           <h1>{admin ? "Admin Dashboard" : "Dashboard"}</h1>
-          <p>Training submissions, verification status, and survey results.</p>
+          <p>Quarterly form submissions, training metrics, verification status, and survey results.</p>
         </div>
         <div className={styles.dateFilter}>
           <CalendarDays aria-hidden="true" />
@@ -102,16 +144,27 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
         <Link href="/reports"><ChartColumn aria-hidden="true" /> Training reports</Link>
       </nav>
       <p role="status" className="mb-4 text-sm text-slate-600">{status}</p>
+      {currentSubmissionResult?.error && <p className="workspace-error mb-4" role="alert">{currentSubmissionResult.error}</p>}
       <section className={styles.metrics} aria-label="Key metrics">
         {tiles.map(([label, Icon, key], index) => {
           const [background, color] = tones[index % tones.length];
-          const value = report ? valueOf(report.totals, key) : null;
+          const isSubmissionMetric = submissionMetricKeys.has(key);
+          const submissionValue = key === "submitted" ? totalSubmissions
+            : key === "pending" ? formSummaryCounts.Pending
+              : key === "hold" ? formSummaryCounts.Hold
+                : key === "approved" ? formSummaryCounts.Accepted
+                  : key === "rejected" ? formSummaryCounts.Rejected
+                    : null;
+          const value = isSubmissionMetric
+            ? !selected || currentSubmissionResult?.error ? null : submissionValue
+            : report ? valueOf(report.totals, key) : null;
+          const tileLoading = isSubmissionMetric ? formSummaryLoading : loading;
           return (
             <article key={key} className={styles.metric} style={{ borderColor: `${color}25` }}>
               <div className={styles.metricIcon} style={{ background, color }}><Icon aria-hidden="true" /></div>
               <div className={styles.metricText}>
                 <h2>{label}</h2>
-                <div className={styles.metricStat}>{loading ? <Skeleton className="h-7 w-12" /> : <strong>{value === null ? "—" : numbers.format(value)}</strong>}</div>
+                <div className={styles.metricStat}>{tileLoading ? <Skeleton className="h-7 w-12" /> : <strong>{value === null ? "—" : numbers.format(value)}</strong>}</div>
               </div>
             </article>
           );
@@ -134,13 +187,13 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
           ) : <p className="mt-4 text-sm text-slate-600">{history.length === 1 ? `${history[0].approved} approved in ${quarterOptionLabel(history[0])}.` : report ? "No trend data available." : "—"}</p>}
         </article>
         <article className={`${styles.chartCard} ${styles.distributionCard}`}>
-          <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Submission statuses</h2></header>
+          <header className={styles.chartHeader}><h2><ChartPie aria-hidden="true" /> Form submission statuses</h2></header>
           <div className={styles.distribution}>
             <div className={styles.donut} style={{ background: total ? `conic-gradient(${segments.join(", ")})` : "#def4fd" }}>
-              <div><span>Total</span>{loading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{report ? numbers.format(total) : "—"}</strong>}</div>
+              <div><span>Total</span>{formSummaryLoading ? <Skeleton className="mx-auto h-5 w-9" /> : <strong>{!selected || currentSubmissionResult?.error ? "—" : numbers.format(total)}</strong>}</div>
             </div>
-            <ul className={styles.legend}>{statuses.map(([label, key, color]) => (
-              <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span>{loading ? <Skeleton className="h-3 w-5" /> : <strong>{report ? numbers.format(report.totals[key]) : "—"}</strong>}</li>
+            <ul className={styles.legend}>{submissionStatuses.map(([label, key, color]) => (
+              <li key={key}><i aria-hidden="true" style={{ backgroundColor: color }} /><span>{label}</span>{formSummaryLoading ? <Skeleton className="h-3 w-5" /> : <strong>{!selected || currentSubmissionResult?.error ? "—" : numbers.format(formSummaryCounts[key])}</strong>}</li>
             ))}</ul>
           </div>
         </article>

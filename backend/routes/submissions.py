@@ -533,14 +533,16 @@ def submission_status_counts(quarter):
                 abort(400, "Choose a valid reporting quarter.")
             clause, parameters = " AND s.quarter_id = %s", (quarter_ids[quarter],)
 
+        user_clause = " AND s.user_id = %s" if g.user["role"] == "Staff" else ""
+        query_parameters = (*parameters, g.user["id"]) if user_clause else parameters
         forms = []
         for table in TABLE_FIELDS:
             cursor.execute(
                 f"""SELECT s.decision_status, COUNT(*) AS total
                     FROM `{table}` s JOIN tbl_users u ON u.id = s.user_id
-                    WHERE u.role = 'Staff'{clause}
+                    WHERE u.role = 'Staff'{clause}{user_clause}
                     GROUP BY s.decision_status""",
-                parameters,
+                query_parameters,
             )
             counts = dict.fromkeys(DECISIONS, 0)
             counts.update({row["decision_status"]: row["total"] for row in cursor.fetchall()})
@@ -558,6 +560,15 @@ def review_queue():
         quarters=quarters,
         forms=[form for form in forms if any(form["counts"].values())],
     )
+
+
+@blueprint.get("/dashboard/submission-summary")
+@authenticated
+def dashboard_submission_summary():
+    if g.user["role"] not in ("Admin", "Staff"):
+        abort(403, "This dashboard summary is not available for your role.")
+    _, forms = submission_status_counts(request.args.get("quarter", ""))
+    return jsonify(forms=forms)
 
 
 @blueprint.get("/submissions")

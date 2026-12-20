@@ -3,7 +3,7 @@
 import { LoadingSkeleton } from "../components/loading-skeleton";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, CalendarDays, ClipboardList, Eye, FileText, Paperclip, X } from "lucide-react";
 import Link from "next/link";
 import PageHeading from "../components/page-heading";
 import { api, type User } from "@/lib/flask-api/client";
@@ -78,9 +78,9 @@ function SubmissionDetails({ row, quarters, grouped = false, showAttachments = f
 
   function renderFields(fields: typeof entries) {
     return fields.map(([name, value]) => (
-      <div key={name} className={fullWidthFields.has(name) ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+      <div key={name} className={`${fullWidthFields.has(name) ? "sm:col-span-2 " : ""}${grouped ? "min-w-0" : "min-w-0 rounded-xl border border-slate-100 bg-slate-50/80 p-3 sm:p-4"}`}>
         <dt className="text-xs font-semibold text-slate-500">{friendlyLabel(name)}</dt>
-        <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-900">
+        <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-semibold text-slate-900">
           {name === "quarter_id" ? quarterLabel(quarters, value)
             : grouped && name === "decision_status" ? <StatusChip status={row.decision_status} />
             : grouped && name === "support_link" ? <SubmissionTextCell field={name} value={value} />
@@ -132,17 +132,34 @@ function SubmissionDetails({ row, quarters, grouped = false, showAttachments = f
   }
 
   return (
-    <dl className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
-      {renderFields(entries)}
-      {showAttachments && hasSubmissionAttachments(row) && (
-        <div className="min-w-0">
-          <dt className="text-xs font-semibold text-slate-500">Supporting attachments</dt>
-          <dd className="mt-0.5">
-            <SubmissionAttachmentLinks table={row.submission_type} submissionId={row.submission_id} row={row} />
-          </dd>
-        </div>
+    <div className="space-y-5">
+      {entries.some(([name]) => name === "description") && (
+        <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-slate-50 p-4 sm:p-5" aria-labelledby="submission-description-heading">
+          <h3 id="submission-description-heading" className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <FileText size={17} className="text-blue-700" />
+            Description
+          </h3>
+          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+            {cellValue(entries.find(([name]) => name === "description")?.[1])}
+          </p>
+        </section>
       )}
-    </dl>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" aria-labelledby="submission-information-heading">
+        <h3 id="submission-information-heading" className="mb-3 text-sm font-semibold text-slate-950">Submission details</h3>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {renderFields(entries.filter(([name]) => name !== "description"))}
+        </dl>
+      </section>
+      {showAttachments && hasSubmissionAttachments(row) && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" aria-labelledby="submission-attachments-heading">
+          <h3 id="submission-attachments-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-950">
+            <Paperclip size={17} className="text-blue-700" />
+            Supporting documents
+          </h3>
+          <SubmissionAttachmentLinks table={row.submission_type} submissionId={row.submission_id} row={row} />
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -437,14 +454,36 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
         ) : (
           <div id="submission-results" tabIndex={-1} className="grid scroll-mt-4 gap-4">
             {visibleRows.map((row) => (
-              <article key={rowKey(row)} className="workspace-panel overflow-hidden p-4 sm:p-5">
-                <header className="mb-4 flex flex-wrap items-center gap-2">
-                  <h2 className="font-semibold">{tableLabel(row.submission_type)}</h2>
-                  <span className="workspace-chip">Submission #{row.submission_id}</span>
-                  <StatusChip status={row.decision_status} />
-                </header>
-                <SubmissionDetails row={row} quarters={quarters} showAttachments />
-              </article>
+              <button
+                key={rowKey(row)}
+                type="button"
+                aria-haspopup="dialog"
+                className="group relative block w-full cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                onClick={(event) => {
+                  trigger.current = event.currentTarget;
+                  setActiveKey(rowKey(row));
+                  dialog.current?.showModal();
+                }}
+              >
+                <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-emerald-500 via-teal-500 to-blue-600" />
+                <span className="flex flex-wrap items-center justify-between gap-4 p-4 pl-5 sm:p-5 sm:pl-6">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-50 to-emerald-50 text-blue-800 ring-1 ring-blue-100">
+                        <ClipboardList size={21} strokeWidth={1.8} />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="truncate text-base font-semibold tracking-tight text-slate-950">{submissionTitle(row)}</h2>
+                        <p className="mt-1 text-sm text-slate-600">{tableLabel(row.submission_type)} | Submission #{row.submission_id}</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 pl-14"><StatusChip status={row.decision_status} /></div>
+                  </div>
+                  <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full border border-blue-200 text-blue-800 transition group-hover:border-blue-700 group-hover:bg-blue-50">
+                    <Eye size={18} />
+                  </span>
+                </span>
+              </button>
             ))}
           </div>
         )
@@ -452,7 +491,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
 
       {!loading && visibleRows.length > 0 && <ScrollToSubmissions />}
 
-      {isEvaluator && (
+      {(isEvaluator || user?.role === "Staff") && (
         <dialog ref={dialog} aria-labelledby="review-dialog-title"
           onCancel={(event) => { if (event.target === event.currentTarget && busy) event.preventDefault(); }}
           onClose={(event) => {
@@ -460,26 +499,64 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
             setActiveKey(null);
             (trigger.current?.isConnected ? trigger.current : listHeading.current ?? statusSelect.current)?.focus({ preventScroll: true });
           }}
-          className="fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[96rem] overflow-hidden rounded-2xl bg-white text-slate-950 shadow-xl backdrop:bg-slate-950/55">
+          className={`fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] ${isEvaluator ? "max-w-[96rem]" : "max-w-5xl"} overflow-hidden rounded-2xl bg-white text-slate-950 shadow-2xl backdrop:bg-slate-950/55`}>
           <div className="flex max-h-[calc(100dvh-1.5rem)] min-h-0 flex-col">
-            <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
-              <div className="min-w-0">
-                <h2 id="review-dialog-title" className="break-words text-lg font-semibold">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
-
-              </div>
-              <button type="button" className="btn btn-sm btn-ghost" disabled={Boolean(busy)} autoFocus onClick={() => dialog.current?.close()}>Close</button>
-            </header>
+            {isEvaluator ? (
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
+                <div className="min-w-0">
+                  <h2 id="review-dialog-title" className="break-words text-lg font-semibold">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
+                </div>
+                <button type="button" className="btn btn-sm btn-ghost" disabled={Boolean(busy)} autoFocus onClick={() => dialog.current?.close()}>Close</button>
+              </header>
+            ) : (
+              <header className="relative flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-5 sm:px-8 sm:py-6">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-amber-400 to-blue-700" />
+                <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                  <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-50 to-emerald-100 text-blue-900 ring-1 ring-blue-100 sm:size-16">
+                    <ClipboardList size={28} strokeWidth={1.7} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-blue-800">{activeRow ? tableLabel(activeRow.submission_type) : "Submission"}</p>
+                    <h2 id="review-dialog-title" className="break-words text-lg font-bold tracking-tight text-slate-950 sm:text-xl">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {activeRow && <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">Submission #{activeRow.submission_id}</span>}
+                      {activeRow && <StatusChip status={activeRow.decision_status} />}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  {activeRow && (activeRow.date_started ?? activeRow.start_date ?? activeRow.date_from ?? activeRow.training_date ?? activeRow.service_date ?? activeRow.date_attended ?? activeRow.award_date ?? activeRow.date_published) != null && (
+                    <div className="hidden items-center gap-2 border-l border-slate-200 pl-4 sm:flex">
+                      <CalendarDays size={21} className="text-blue-800" />
+                      <div>
+                        <p className="text-xs text-slate-500">Date Started</p>
+                        <p className="text-sm font-semibold text-slate-900">{cellValue(activeRow.date_started ?? activeRow.start_date ?? activeRow.date_from ?? activeRow.training_date ?? activeRow.service_date ?? activeRow.date_attended ?? activeRow.award_date ?? activeRow.date_published)}</p>
+                      </div>
+                    </div>
+                  )}
+                  <button type="button" aria-label="Close submission details" className="grid size-10 shrink-0 place-items-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" autoFocus onClick={() => dialog.current?.close()}>
+                    <X size={21} />
+                  </button>
+                </div>
+              </header>
+            )}
             {activeRow && (
               <>
                 <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
-                  <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                  {isEvaluator ? (
+                    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                      <section className="min-w-0" aria-label="Submission details">
+                        <SubmissionDetails row={activeRow} quarters={quarters} grouped />
+                      </section>
+                      <ReviewAttachments key={activeKey} row={activeRow} />
+                    </div>
+                  ) : (
                     <section className="min-w-0" aria-label="Submission details">
-                      <SubmissionDetails row={activeRow} quarters={quarters} grouped />
+                      <SubmissionDetails row={activeRow} quarters={quarters} showAttachments />
                     </section>
-                    <ReviewAttachments key={activeKey} row={activeRow} />
-                  </div>
+                  )}
                 </div>
-                <footer aria-label="Review decision" className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+                {isEvaluator && <footer aria-label="Review decision" className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
                   <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
                     <div className="min-w-0">
                       <label className="block text-sm font-medium text-slate-800">
@@ -507,7 +584,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                   </div>
                   {reviewError && <p className="workspace-error mt-2" role="alert">{reviewError}</p>}
                   {notice && <p className="mt-2 text-sm text-emerald-800" role="status">{notice}</p>}
-                </footer>
+                </footer>}
               </>
             )}
           </div>

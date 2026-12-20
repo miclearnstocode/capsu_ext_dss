@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       { source: "/api/backend/admin-management/:path*", destination: `${backendUrl}/admin-management/:path*` },
+      { source: "/api/backend/dashboard/submission-summary", destination: `${backendUrl}/dashboard/submission-summary` },
       { source: "/api/backend/evaluators/:path*", destination: `${backendUrl}/evaluators/:path*` },
       { source: "/api/backend/profile", destination: `${backendUrl}/profile` },
       { source: "/api/backend/session", destination: `${backendUrl}/session` },
