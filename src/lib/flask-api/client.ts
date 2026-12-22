@@ -1,8 +1,9 @@
 export type User = {
   id: number;
   email: string;
-  role: "Admin" | "Staff" | "Evaluator";
+  role: "Staff" | "Admin" | "Evaluator" | "Extension Chair" | "Implementer";
   campus_id: number | null;
+  google_connected?: number;
 };
 
 export type Profile = Omit<User, "email"> & {

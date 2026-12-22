@@ -29,7 +29,8 @@ type Decision = {
 };
 type DecisionPage = { items: Decision[]; next_before: number | null };
 
-export default function EvaluatorWorkspace({ currentUserId }: { currentUserId: string }) {
+export default function EvaluatorWorkspace() {
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [changing, setChanging] = useState(false);
   const [history, setHistory] = useState<DecisionPage>({ items: [], next_before: null });
@@ -46,9 +47,11 @@ export default function EvaluatorWorkspace({ currentUserId }: { currentUserId: s
     const controller = new AbortController();
     const options = { signal: controller.signal };
     Promise.all([
+      api<User>("/session", options),
       api<Account[]>("/admin-management/accounts", options),
       api<DecisionPage>("/evaluators/decisions", options),
-    ]).then(([accounts, decisions]) => {
+    ]).then(([user, accounts, decisions]) => {
+      setCurrentUserId(String(user.id));
       setAccounts(accounts);
       setHistory(decisions);
     }).catch((cause: unknown) => {

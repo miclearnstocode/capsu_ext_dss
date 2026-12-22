@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./workspace.css";
 import AppNavigation from "./components/app-navigation";
-import { getUser } from "@/lib/flask-api/server";
+import { SYSTEM_SUBTITLE, SYSTEM_TITLE } from "./system-title";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -16,26 +16,21 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CAPSU Extension Services",
-  description: "CAPSU Extension Services Decision Support System",
+  title: { default: SYSTEM_TITLE, template: `%s | ${SYSTEM_TITLE}` },
+  description: SYSTEM_SUBTITLE,
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
-}>) 
-
-
-{
-  const user = await getUser()
-  
+}>) {
   return (
     <html lang="en">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        {user ? <AppNavigation user={user}>{children}</AppNavigation> : children}
+        <AppNavigation>{children}</AppNavigation>
       </body>
     </html>
   );

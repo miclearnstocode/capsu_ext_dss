@@ -4,7 +4,7 @@ import AuthForm from "../auth/auth-form";
 import type { RegistrationCampus } from "../auth/registration-details";
 
 export const metadata: Metadata = {
-  title: "Create an account | CAPSU Extension Services",
+  title: "Create an account",
 };
 
 async function getRegistrationCampuses(): Promise<RegistrationCampus[] | null> {

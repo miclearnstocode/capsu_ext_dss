@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import PolicyPage from "../auth/policy-page";
 
-export const metadata: Metadata = { title: "Privacy Policy | CAPSU Extension Services" };
+export const metadata: Metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPolicy() {
   return (
     <PolicyPage title="Privacy Policy">
-      <p>This notice describes how the Capiz State University Extension Services Decision Support System handles information used to submit, review, and report on extension activities.</p>
+      <p>This notice describes how the CAPSU ExTract+ handles information used to submit, review, and report on extension activities.</p>
       <section>
         <h2>Information the system uses</h2>
         <p>The system stores account details such as your name, email address, campus assignment, and role. It also stores submission details, supporting PDFs, review decisions, evaluator messages, and review timestamps. Passwords are stored as hashes.</p>

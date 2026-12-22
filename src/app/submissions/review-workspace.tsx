@@ -3,7 +3,7 @@
 import { LoadingSkeleton } from "../components/loading-skeleton";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, CalendarDays, ClipboardList, Eye, FileText, Paperclip, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, CalendarDays, ClipboardList, Eye, FileText, Paperclip, Search, X } from "lucide-react";
 import Link from "next/link";
 import PageHeading from "../components/page-heading";
 import { api, type User } from "@/lib/flask-api/client";
@@ -31,10 +31,14 @@ function tableLabel(name: string) {
 }
 
 const statusColors: Record<Status, string> = {
-  Pending: "text-blue-800",
-  Hold: "text-amber-800",
-  Accepted: "text-emerald-700",
-  Rejected: "text-red-700",
+  Pending: "bg-blue-50 text-blue-800",
+  Hold: "bg-amber-50 text-amber-800",
+  Accepted: "bg-emerald-50 text-emerald-800",
+  Rejected: "bg-red-50 text-red-800",
+};
+
+const statusLabels: Record<Status, string> = {
+  Pending: "Pending", Hold: "On hold", Accepted: "Accepted", Rejected: "Rejected",
 };
 
 function submissionTitle(row: Submission) {
@@ -47,7 +51,10 @@ function submissionTitle(row: Submission) {
 }
 
 function StatusChip({ status }: { status: Status }) {
-  return <span className={`workspace-chip ${statusColors[status]}`}>{status}</span>;
+  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${statusColors[status]}`}>
+    <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+    {statusLabels[status]}
+  </span>;
 }
 
 const overviewFields = [
@@ -175,7 +182,7 @@ function ReviewAttachments({ row }: { row: Submission }) {
         {active && (
           <a href={active.href} target={active.external ? "_blank" : undefined}
             rel={active.external ? "noreferrer" : undefined} className="text-xs font-semibold text-blue-700 underline underline-offset-2">
-            {active.external ? "Open original" : "Download PDF"}
+            {active.external ? "Open original" : "Download"}
           </a>
         )}
       </header>
@@ -247,6 +254,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
   const trigger = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const statusSelect = useRef<HTMLSelectElement>(null);
+  const statusButton = useRef<HTMLButtonElement>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState("");
   const [tables, setTables] = useState<SubmissionTable[]>([]);
@@ -256,6 +264,10 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
   const [user, setUser] = useState<User | null>(null);
   const [tableFilter, setTableFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<Status | "">("");
+  const [search, setSearch] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [mobilePanel, setMobilePanel] = useState<"details" | "attachments">("details");
+  const [decisionChoice, setDecisionChoice] = useState<Exclude<Status, "Pending"> | "">("");
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -285,7 +297,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [form]);
+  }, [form, retry]);
 
   async function review(row: Submission, decision: Exclude<Submission["decision_status"], "Pending">) {
     const key = rowKey(row);
@@ -305,6 +317,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
       ));
       setRemarks((current) => ({ ...current, [key]: "" }));
       setNotice(`Decision saved: ${result.decision_status}. The staff member was notified.`);
+      if (form) dialog.current?.close();
     } catch (cause) {
       setReviewError(cause instanceof Error ? cause.message : "Unable to save review.");
     } finally {
@@ -312,11 +325,16 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
     }
   }
 
-  const visibleRows = rows.filter((row) =>
+  const query = search.trim().toLowerCase();
+  const searchedId = /^#?(\d+)$/.exec(query)?.[1];
+  const matchingRows = rows.filter((row) =>
     (!quarterFilter || (quarterFilter === "unassigned" ? row.quarter_id == null : String(row.quarter_id) === quarterFilter)) &&
     (!tableFilter || row.submission_type === tableFilter) &&
-    (!statusFilter || row.decision_status === statusFilter)
+    (!query || submissionTitle(row).toLowerCase().includes(query) || (searchedId && String(row.submission_id).includes(searchedId)))
   );
+  const visibleRows = matchingRows.filter((row) => !statusFilter || row.decision_status === statusFilter);
+  const filterTotals: Record<Status, number> = { Pending: 0, Hold: 0, Accepted: 0, Rejected: 0 };
+  for (const row of matchingRows) filterTotals[row.decision_status] += 1;
   const countsByForm = new Map<string, Record<Status, number>>(
     tables.filter(({ name }) => !tableFilter || name === tableFilter)
       .map(({ name }) => [name, { Pending: 0, Hold: 0, Accepted: 0, Rejected: 0 }])
@@ -330,27 +348,30 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
 
   const isEvaluator = user?.role === "Evaluator";
   const activeRow = rows.find((row) => rowKey(row) === activeKey);
+  const activeRemarks = activeRow ? remarks[rowKey(activeRow)] ?? "" : "";
 
-  const rowsByForm = new Map<string, Submission[]>();
-  if (isEvaluator) {
-    for (const row of visibleRows) {
-      const group = rowsByForm.get(row.submission_type);
-      if (group) group.push(row);
-      else rowsByForm.set(row.submission_type, [row]);
-    }
+  function openReview(row: Submission, button: HTMLButtonElement) {
+    trigger.current = button;
+    setActiveKey(rowKey(row));
+    setMobilePanel("details");
+    setDecisionChoice("");
+    setReviewError("");
+    setNotice("");
+    dialog.current?.showModal();
   }
 
   return (
-    <div>
+    <div className={form ? "mx-auto max-w-6xl" : undefined}>
       {form && (
-        <Link className="mb-3 inline-block text-sm font-semibold text-blue-700 hover:underline" href={quarterFilter ? `/evaluator/submissions?quarter=${encodeURIComponent(quarterFilter)}` : "/evaluator/submissions"}>
-          Back to Submissions
+        <Link className="mb-4 inline-flex items-center gap-2 rounded-md text-sm font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700" href={quarterFilter ? `/evaluator/submissions?quarter=${encodeURIComponent(quarterFilter)}` : "/evaluator/submissions"}>
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Review queue
         </Link>
       )}
       <PageHeading
         title={form ? tableLabel(form) : user?.role === "Staff" ? "My Submissions" : "Review Submissions"}
         description={form
-          ? "Review staff submissions and record a decision."
+          ? "Review submissions, check supporting documents, and record your decision."
           : user?.role === "Admin" || user?.role === "Evaluator"
             ? "View staff submissions and their current decisions."
             : "View your submissions and their current decision status."}
@@ -358,99 +379,138 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
       {error ? <p className="workspace-error mb-4" role="alert">{error}</p> : null}
       {notice && !activeRow ? <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p> : null}
 
-      <div className="workspace-panel mb-4 flex flex-wrap gap-3 p-4">
-        {!form && (
-          <label className="min-w-52 flex-1 text-sm font-medium">
-            Table
-            <select
-              value={tableFilter}
-              onChange={(event) => setTableFilter(event.target.value)}
-              className="select select-bordered mt-1 block w-full"
-            >
-              <option value="">All tables</option>
-              {tables.map(({ name }) => <option key={name} value={name}>{tableLabel(name)}</option>)}
-            </select>
-          </label>
-        )}
-        <label className="min-w-44 text-sm font-medium">
-          Status
-          <select
-            ref={statusSelect}
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as Status | "")}
-            className="select select-bordered mt-1 block w-full"
-          >
-            <option value="">All statuses</option>
-            {statuses.map((status) => <option key={status} value={status}>{status}</option>)}
-          </select>
-        </label>
-      </div>
-
-      {!loading && user && (
-        <section className="workspace-panel mb-4 space-y-4 p-4 sm:p-5" aria-labelledby="submission-status-heading">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="submission-status-heading" className="text-lg font-semibold">Submission status</h2>
-            <label className="flex items-center gap-2 text-sm font-medium">
-              Quarter
-              <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} includeUnassigned />
+      {form ? (
+        error ? (
+          <button type="button" className="btn btn-outline" onClick={() => setRetry((current) => current + 1)}>
+            Retry loading submissions
+          </button>
+        ) : !loading && (
+          <section className="mb-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Filter submissions">
+            <div className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] sm:gap-4 sm:px-5">
+              <label className="block min-w-0 text-sm font-semibold text-slate-800">
+                Search submissions
+                <span className="relative mt-1.5 block">
+                  <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-slate-500" />
+                  <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search by title or ID" className="input input-bordered w-full pl-9" />
+                </span>
+              </label>
+              <label className="block min-w-0 text-sm font-semibold text-slate-800">
+                Reporting quarter
+                <span className="mt-1.5 block">
+                  <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} includeUnassigned />
+                </span>
+              </label>
+            </div>
+            <div role="group" aria-label="Submission status" className="flex flex-wrap gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
+              {(["", ...statuses] as const).map((status) => (
+                <button key={status} ref={status === "" ? statusButton : undefined} type="button" aria-pressed={statusFilter === status}
+                  onClick={() => setStatusFilter(status)}
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 aria-pressed:border-blue-700 aria-pressed:bg-blue-50 aria-pressed:text-blue-900">
+                  {status ? statusLabels[status] : "All"}
+                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 tabular-nums">{status ? filterTotals[status] : matchingRows.length}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )
+      ) : (
+        <>
+          <div className="workspace-panel mb-4 flex flex-wrap gap-3 p-4">
+            <label className="min-w-52 flex-1 text-sm font-medium">
+              Table
+              <select
+                value={tableFilter}
+                onChange={(event) => setTableFilter(event.target.value)}
+                className="select select-bordered mt-1 block w-full"
+              >
+                <option value="">All tables</option>
+                {tables.map(({ name }) => <option key={name} value={name}>{tableLabel(name)}</option>)}
+              </select>
+            </label>
+            <label className="min-w-44 text-sm font-medium">
+              Status
+              <select
+                ref={statusSelect}
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as Status | "")}
+                className="select select-bordered mt-1 block w-full"
+              >
+                <option value="">All statuses</option>
+                {statuses.map((status) => <option key={status} value={status}>{status}</option>)}
+              </select>
             </label>
           </div>
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr><th scope="col">Form</th>{statuses.map((status) => <th key={status} scope="col">{status}</th>)}<th scope="col">Total</th></tr>
-              </thead>
-              <tbody>
-                {[...countsByForm].map(([form, counts]) => (
-                  <tr key={form}>
-                    <th scope="row">{tableLabel(form)}</th>
-                    {statuses.map((status) => <td key={status}>{counts[status]}</td>)}
-                    <td>{statuses.reduce((total, status) => total + counts[status], 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr><th scope="row">{form || tableFilter ? "Total" : "All forms"}</th>{statuses.map((status) => <td key={status}>{totals[status]}</td>)}<td>{visibleRows.length}</td></tr>
-              </tfoot>
-            </table>
-          </div>
-        </section>
+
+          {!loading && user && (
+            <section className="workspace-panel mb-4 space-y-4 p-4 sm:p-5" aria-labelledby="submission-status-heading">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="submission-status-heading" className="text-lg font-semibold">Submission status</h2>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  Quarter
+                  <QuarterSelect quarters={quarters} value={quarterFilter} onChange={setQuarterFilter} includeUnassigned />
+                </label>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="table">
+                  <thead>
+                    <tr><th scope="col">Form</th>{statuses.map((status) => <th key={status} scope="col">{status}</th>)}<th scope="col">Total</th></tr>
+                  </thead>
+                  <tbody>
+                    {[...countsByForm].map(([form, counts]) => (
+                      <tr key={form}>
+                        <th scope="row">{tableLabel(form)}</th>
+                        {statuses.map((status) => <td key={status}>{counts[status]}</td>)}
+                        <td>{statuses.reduce((total, status) => total + counts[status], 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr><th scope="row">{form || tableFilter ? "Total" : "All forms"}</th>{statuses.map((status) => <td key={status}>{totals[status]}</td>)}<td>{visibleRows.length}</td></tr>
+                  </tfoot>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {loading ? <LoadingSkeleton variant="table" rows={7} label="Loading submissions" /> : visibleRows.length > 0 ? (
         isEvaluator ? (
-          <section id="submission-results" tabIndex={-1} className="scroll-mt-4" aria-labelledby="evaluator-list-heading">
-            <header className="mb-3 flex items-center justify-between gap-3">
-              <h2 ref={listHeading} id="evaluator-list-heading" tabIndex={-1} className="text-base font-semibold">Submissions</h2>
-              <span className="workspace-chip">{visibleRows.length}</span>
-            </header>
-            <div className="grid gap-3">
-              {Array.from(rowsByForm, ([formName, submissions]) => (
-                <section key={formName} className="workspace-panel overflow-hidden" aria-labelledby={`review-form-${formName}`}>
-                  <h3 id={`review-form-${formName}`} className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 sm:px-5">
-                    {tableLabel(formName)}
-                  </h3>
-                  <ul className="divide-y divide-slate-200">
-                    {submissions.map((row) => (
-                      <li key={rowKey(row)}>
-                        <button type="button" aria-haspopup="dialog"
-                          className="block w-full cursor-pointer px-4 py-3 text-left transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700 sm:px-5"
-                          onClick={(event) => {
-                            trigger.current = event.currentTarget;
-                            setActiveKey(rowKey(row));
-                            setReviewError("");
-                            setNotice("");
-                            dialog.current?.showModal();
-                          }}>
-                          <span className="block truncate font-semibold text-slate-950">{submissionTitle(row)}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          </section>
+          form ? (
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="evaluator-list-heading">
+              <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-4 sm:px-5">
+                <h2 ref={listHeading} id="evaluator-list-heading" tabIndex={-1} className="text-base font-semibold text-slate-950">Submissions</h2>
+                <p role="status" className="text-sm tabular-nums text-slate-600">{visibleRows.length} {visibleRows.length === 1 ? "submission" : "submissions"}</p>
+              </header>
+              <ul className="divide-y divide-slate-100">
+                {visibleRows.map((row) => (
+                  <li key={rowKey(row)}>
+                    <button type="button" aria-haspopup="dialog"
+                      onClick={(event) => openReview(row, event.currentTarget)}
+                      className="group grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-4 py-4 text-left hover:bg-blue-50/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700 sm:items-center sm:gap-4 sm:px-5">
+                      <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-blue-800"><FileText aria-hidden="true" className="size-5" /></span>
+                      <span className="min-w-0">
+                        <span className="block break-words text-sm font-semibold text-slate-950 sm:text-base">{submissionTitle(row)}</span>
+                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 sm:text-sm">
+                          <span>#{row.submission_id}</span>
+                          <span>{quarterLabel(quarters, row.quarter_id)}</span>
+                          {hasSubmissionAttachments(row) && <span className="inline-flex items-center gap-1"><Paperclip aria-hidden="true" className="size-3.5" /> Attachments</span>}
+                        </span>
+                        <span className="mt-2 block sm:hidden"><StatusChip status={row.decision_status} /></span>
+                      </span>
+                      <span className="flex items-center gap-3 self-center">
+                        <span className="hidden sm:inline-flex"><StatusChip status={row.decision_status} /></span>
+                        <span className="inline-flex items-center gap-1 text-sm font-semibold text-blue-800">
+                          <span className="hidden md:inline">Review</span><ArrowRight aria-hidden="true" className="size-4" />
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null
         ) : (
           <div id="submission-results" tabIndex={-1} className="grid scroll-mt-4 gap-4">
             {visibleRows.map((row) => (
@@ -487,24 +547,39 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
             ))}
           </div>
         )
+      ) : form && !error ? (
+        <section className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
+          <ClipboardList aria-hidden="true" className="mx-auto mb-3 size-6 text-blue-800" />
+          <h2 ref={listHeading} tabIndex={-1} className="font-semibold text-slate-950">{search || statusFilter || quarterFilter ? "No matching submissions" : "No submissions yet"}</h2>
+          {(search || statusFilter || quarterFilter) && (
+            <button type="button" className="btn btn-outline mt-4" onClick={() => { setSearch(""); setStatusFilter(""); setQuarterFilter(""); }}>
+              Clear filters
+            </button>
+          )}
+        </section>
       ) : null}
 
-      {!loading && visibleRows.length > 0 && <ScrollToSubmissions />}
+      {!form && !isEvaluator && !loading && visibleRows.length > 0 && <ScrollToSubmissions />}
 
-      {(isEvaluator || user?.role === "Staff") && (
+      {((isEvaluator && form) || user?.role === "Staff") && (
         <dialog ref={dialog} aria-labelledby="review-dialog-title"
           onCancel={(event) => { if (event.target === event.currentTarget && busy) event.preventDefault(); }}
           onClose={(event) => {
             if (event.target !== event.currentTarget) return;
             setActiveKey(null);
-            (trigger.current?.isConnected ? trigger.current : listHeading.current ?? statusSelect.current)?.focus({ preventScroll: true });
+            (trigger.current?.isConnected ? trigger.current : listHeading.current ?? statusButton.current ?? statusSelect.current)?.focus({ preventScroll: true });
           }}
           className={`fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] ${isEvaluator ? "max-w-[96rem]" : "max-w-5xl"} overflow-hidden rounded-2xl bg-white text-slate-950 shadow-2xl backdrop:bg-slate-950/55`}>
           <div className="flex max-h-[calc(100dvh-1.5rem)] min-h-0 flex-col">
             {isEvaluator ? (
-              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
                 <div className="min-w-0">
-                  <h2 id="review-dialog-title" className="break-words text-lg font-semibold">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
+                  <h2 id="review-dialog-title" className="line-clamp-2 break-words text-lg font-semibold tracking-tight sm:text-xl">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
+                  {activeRow && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 sm:text-sm">
+                    <span>Submission #{activeRow.submission_id}</span>
+                    <span>{quarterLabel(quarters, activeRow.quarter_id)}</span>
+                    <StatusChip status={activeRow.decision_status} />
+                  </div>}
                 </div>
                 <button type="button" className="btn btn-sm btn-ghost" disabled={Boolean(busy)} autoFocus onClick={() => dialog.current?.close()}>Close</button>
               </header>
@@ -542,13 +617,26 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
             )}
             {activeRow && (
               <>
-                <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
+                {form && isEvaluator && (
+                  <div role="group" aria-label="Review sections" className="flex shrink-0 gap-2 border-b border-slate-200 px-4 py-2 lg:hidden">
+                    {(["details", "attachments"] as const).map((panel) => (
+                      <button key={panel} type="button" aria-pressed={mobilePanel === panel}
+                        onClick={() => setMobilePanel(panel)}
+                        className="min-h-9 cursor-pointer rounded-lg px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">
+                        {panel === "details" ? "Submission details" : "Attachments"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={`min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 ${form && isEvaluator ? "bg-slate-50" : ""}`}>
                   {isEvaluator ? (
                     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                      <section className="min-w-0" aria-label="Submission details">
+                      <section className={`min-w-0 ${form && mobilePanel !== "details" ? "hidden lg:block" : ""}`} aria-label="Submission details">
                         <SubmissionDetails row={activeRow} quarters={quarters} grouped />
                       </section>
-                      <ReviewAttachments key={activeKey} row={activeRow} />
+                      <div className={`min-w-0 ${form && mobilePanel !== "attachments" ? "hidden lg:block" : ""}`}>
+                        <ReviewAttachments key={activeKey} row={activeRow} />
+                      </div>
                     </div>
                   ) : (
                     <section className="min-w-0" aria-label="Submission details">
@@ -556,35 +644,48 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                     </section>
                   )}
                 </div>
-                {isEvaluator && <footer aria-label="Review decision" className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
-                  <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-                    <div className="min-w-0">
-                      <label className="block text-sm font-medium text-slate-800">
-                        Message to staff
-                        <textarea value={remarks[rowKey(activeRow)] ?? ""} aria-describedby="review-message-help"
-                          disabled={Boolean(busy)} maxLength={2000} rows={2}
-                          onChange={(event) => setRemarks((current) => ({ ...current, [rowKey(activeRow)]: event.target.value }))}
-                          className="textarea textarea-bordered mt-1 min-h-14 w-full resize-none" />
+                {isEvaluator && form ? (
+                  <footer aria-label="Review decision" className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+                    <form className="grid gap-2 sm:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)_auto] sm:items-start sm:gap-4"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!decisionChoice) return;
+                        if (decisionChoice !== "Accepted" && !activeRemarks.trim()) {
+                          setReviewError("Enter a reason before saving.");
+                          event.currentTarget.querySelector("textarea")?.focus();
+                          return;
+                        }
+                        void review(activeRow, decisionChoice);
+                      }}>
+                      <label className="block text-sm font-semibold text-slate-800">
+                        Decision
+                        <select className="select select-bordered mt-1 block w-full" value={decisionChoice} required disabled={Boolean(busy)}
+                          onChange={(event) => {
+                            setDecisionChoice(event.target.value as typeof decisionChoice);
+                            setReviewError("");
+                          }}>
+                          <option value="" disabled>Choose a decision</option>
+                          <option value="Accepted">Accept</option>
+                          <option value="Hold">Put on hold</option>
+                          <option value="Rejected">Reject</option>
+                        </select>
                       </label>
-                      <p id="review-message-help" className="mt-1 text-xs text-slate-600">A reason is required to Hold or Reject.</p>
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {([
-                        ["Accepted", "Accept", "btn-success"],
-                        ["Hold", "Hold", "btn-warning btn-outline"],
-                        ["Rejected", "Reject", "btn-error btn-outline"],
-                      ] as const).map(([decision, label, className]) => (
-                        <button key={decision} type="button" className={`btn btn-sm ${className}`}
-                          disabled={Boolean(busy) || (decision !== "Accepted" && !remarks[rowKey(activeRow)]?.trim())}
-                          onClick={() => review(activeRow, decision)}>
-                          {busy === `${rowKey(activeRow)}:${decision}` ? "Saving…" : label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {reviewError && <p className="workspace-error mt-2" role="alert">{reviewError}</p>}
-                  {notice && <p className="mt-2 text-sm text-emerald-800" role="status">{notice}</p>}
-                </footer>}
+                      <label className="block min-w-0 text-sm font-semibold text-slate-800">
+                        Message to staff <span className="font-normal text-slate-600">{decisionChoice === "Hold" || decisionChoice === "Rejected" ? "(required)" : "(optional)"}</span>
+                        <textarea className="textarea textarea-bordered mt-1 block min-h-11 w-full resize-y" value={activeRemarks}
+                          maxLength={2000} rows={1} disabled={Boolean(busy)} required={decisionChoice === "Hold" || decisionChoice === "Rejected"}
+                          onChange={(event) => {
+                            const message = event.target.value;
+                            setRemarks((current) => ({ ...current, [rowKey(activeRow)]: message }));
+                          }} />
+                      </label>
+                      <button type="submit" className="btn btn-primary sm:mt-6" disabled={Boolean(busy) || !decisionChoice}>
+                        {busy ? "Saving…" : "Save decision"}
+                      </button>
+                    </form>
+                    {reviewError && <p className="workspace-error mt-2" role="alert">{reviewError}</p>}
+                  </footer>
+                ) : null}
               </>
             )}
           </div>

@@ -45,3 +45,4 @@ backend/.venv/
 backend/uploads/
 __pycache__/
 /backend/rdesystem.json
+/backend/google_signin.json

@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import PolicyPage from "../auth/policy-page";
 
-export const metadata: Metadata = { title: "Terms of Use | CAPSU Extension Services" };
+export const metadata: Metadata = { title: "Terms of Use" };
 
 export default function TermsOfUse() {
   return (
     <PolicyPage title="Terms of Use">
       <section>
         <h2>Authorized use</h2>
-        <p>Use the Extension Services Decision Support System for university extension work within your assigned role. Staff submit records, evaluators review submissions, and administrators manage access and monitor activity.</p>
+        <p>Use the CAPSU ExTract+ for university extension work within your assigned role. Staff submit records, evaluators review submissions, and administrators manage access and monitor activity.</p>
       </section>
       <section>
         <h2>Account responsibility</h2>

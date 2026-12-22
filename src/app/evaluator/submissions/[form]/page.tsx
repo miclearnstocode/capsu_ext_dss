@@ -1,17 +1,21 @@
-import { notFound, redirect } from "next/navigation";
-import { getUser } from "@/lib/flask-api/server";
-import ReviewWorkspace from "../../../submissions/review-workspace";
+import { Suspense } from "react";
+import { LoadingSkeleton } from "../../../components/loading-skeleton";
+import ReviewFormRoute from "../review-form-route";
 import { SUBMISSION_TABLE_LABELS } from "../../../submissions/table-labels";
 
-export default async function ReviewFormPage({ params, searchParams }: {
-  params: Promise<{ form: string }>;
-  searchParams: Promise<{ quarter?: string }>;
-}) {
-  const user = await getUser();
-  if (!user) redirect("/login");
-  if (user.role !== "Evaluator") redirect("/verify");
+export const dynamicParams = false;
 
-  const [{ form }, { quarter }] = await Promise.all([params, searchParams]);
-  if (!SUBMISSION_TABLE_LABELS.some(({ name }) => name === form)) notFound();
-  return <ReviewWorkspace key={`${form}:${quarter ?? ""}`} form={form} initialQuarter={quarter} />;
+export function generateStaticParams() {
+  return SUBMISSION_TABLE_LABELS.map(({ name }) => ({ form: name }));
+}
+
+export default async function ReviewFormPage({ params }: {
+  params: Promise<{ form: string }>;
+}) {
+  const { form } = await params;
+  return (
+    <Suspense fallback={<LoadingSkeleton variant="table" rows={7} label="Loading submissions" />}>
+      <ReviewFormRoute form={form} />
+    </Suspense>
+  );
 }

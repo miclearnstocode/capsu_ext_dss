@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -18,7 +18,33 @@ const links = [
   { label: "Notifications", href: "/notifications", icon: Bell },
 ];
 
-export default function AppNavigation({ user, children }: { user: User; children: ReactNode }) {
+export default function AppNavigation({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const isPublicPage = ["/login", "/register", "/privacy-policy", "/terms-of-use"].includes(pathname);
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (isPublicPage) return;
+
+    let active = true;
+    api<User>("/session")
+      .then((currentUser) => {
+        if (active) setUser(currentUser);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      });
+    return () => { active = false; };
+  }, [isPublicPage]);
+
+  return !isPublicPage && user ? (
+    <Suspense fallback={children}>
+      <AuthenticatedAppNavigation user={user}>{children}</AuthenticatedAppNavigation>
+    </Suspense>
+  ) : children;
+}
+
+function AuthenticatedAppNavigation({ user, children }: { user: User; children: ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const isModal = searchParams.get("modal") === "1";
@@ -60,7 +86,7 @@ export default function AppNavigation({ user, children }: { user: User; children
           <Link href={dashboard} className={styles.logo} aria-label="CAPSU dashboard">
             <Image src="/capsulogo.png" alt="" width={49} height={49} priority />
           </Link>
-          <span className={styles.brandTitle}>CAPSU Extension Decision Support System</span>
+          <span className={styles.brandTitle}>CAPSU ExTract+</span>
         </div>
         <nav className={styles.navigation} aria-label="Main navigation">
           {navigation.map(({ label, href, icon: Icon }) => {

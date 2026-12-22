@@ -1,5 +1,6 @@
 import hashlib
 from functools import wraps
+from uuid import uuid4
 
 import bcrypt
 from flask import abort, g, request
@@ -11,11 +12,18 @@ from backend.db import db
 COOKIE = "capsu_session"
 
 
+def new_account_id(cursor):
+    cursor.execute("SHOW COLUMNS FROM tbl_users LIKE 'id'")
+    return None if "auto_increment" in cursor.fetchone()["Extra"] else str(uuid4())
+
+
 def token_hash(token):
     return hashlib.sha256(token.encode()).digest()
 
 
 def verify_password(password_hash, password):
+    if not password_hash:
+        return False
     if password_hash.startswith(("$2a$", "$2b$", "$2y$")):
         try:
             return bcrypt.checkpw(password.encode()[:72], password_hash.encode())
@@ -32,7 +40,8 @@ def authenticated(view):
             abort(401)
         with db().cursor() as cursor:
             cursor.execute(
-                """SELECT u.id, u.email, u.role, u.campus_id FROM sessions s
+                """SELECT u.id, u.email, u.role, u.campus_id, u.google_sub IS NOT NULL AS google_connected
+                   FROM sessions s
                    JOIN tbl_users u ON u.id = s.user_id
                    WHERE s.token_hash = %s AND s.expires_at > UTC_TIMESTAMP() AND u.is_enabled = 1""",
                 (token_hash(token),),

@@ -1,4 +1,4 @@
-# CAPSU Extension Services DSS
+# CAPSU ExTract+ : A Web- Based Tracking and Tracking  System for Submission, Evaluation , Monitoring and Validation
 
 The Next.js app uses a Flask API and MySQL. Flask handles accounts, sessions, campus access, A1/A2/A3 submissions and reviews, approved records, notifications, and supporting documents.
 
@@ -49,11 +49,17 @@ For deployment, keep Flask private and set `FLASK_API_URL` in Next.js before bui
 
 Run `backend/.venv/Scripts/python.exe -m flask --app backend.app purge-sessions` periodically to remove expired sessions.
 
+### Google sign-in
+
+Create a [Google OAuth web application client](https://developers.google.com/identity/openid-connect/openid-connect) and add the exact callback URL to its authorized redirect URIs. The local callback is `http://localhost:3004/auth/google/callback`. Use your public HTTPS callback URL in production.
+
+Set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_REDIRECT_URI` in both the Next.js environment and `backend/.env`. Set `GOOGLE_OAUTH_CLIENT_SECRET` only in the Flask environment. Apply `backend/migrations/013_google_sign_in.sql` after the preceding migrations on existing databases, then restart both services.
+
+New users select a campus and register with a verified `@capsu.edu.ph` Google Workspace account. Registration assigns their selected campus immediately. Existing users sign in to their CAPSU account first, then select **Connect Google account** in **My Account** and choose the Google account with the same email. Google sign-in uses the connected Google account identifier on future visits.
+
 ## Registration and campus assignment
 
-Registration saves first and last names and optional middle name and position. It also lets users request a campus while their account has the Staff role. Run `init-db` after upgrading to add `registration_campus_requests`.
-
-After verifying the user's campus, a database administrator can review and approve the request.
+Older registrations may still have a campus request in `registration_campus_requests`. A database administrator can use the following queries to find those accounts and assign the campus.
 
 ```sql
 SELECT u.email, c.campus
@@ -120,7 +126,7 @@ backend/.venv/Scripts/python.exe -m flask --app backend.app import-supabase C:/p
 
 Seed `quarter` with the original quarter IDs when the training export contains `quarter_id`. For rows without a quarter ID, the importer uses the quarter of the training start date or the form creation date.
 
-The importer preserves IDs, checks that attachment files exist, and rolls back database inserts on failure. Confirm the exported rows use `Staff` or `Admin` roles and have valid campus and user references. Accounts with bcrypt password hashes can sign in with their existing passwords. Accounts without a usable password hash require a separate account migration. Users sign in again after cutover. New signups use a local password and start with an unassigned campus.
+The importer preserves IDs, checks that attachment files exist, and rolls back database inserts on failure. Confirm the exported rows use `Staff` or `Admin` roles and have valid campus and user references. Accounts with bcrypt password hashes can sign in with their existing passwords. Accounts without a usable password hash require a separate account migration. Users sign in again after cutover.
 
 ## Sign-in rate limiting
 

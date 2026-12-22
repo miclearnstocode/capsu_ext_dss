@@ -10,7 +10,7 @@ export default function PolicyPage({ title, children }: { title: string; childre
       </Link>
       <article className="overflow-hidden rounded-[1.75rem] border border-[#c8e4f0] bg-white shadow-[0_24px_75px_-40px_#28469c]">
         <header className="bg-[#0c356a] px-6 py-7 text-white sm:px-10">
-          <p className="text-sm text-blue-100">CAPSU Extension Services</p>
+          <p className="text-sm text-blue-100">CAPSU ExTract+</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
         </header>
         <div className="space-y-6 px-6 py-7 text-sm leading-relaxed text-slate-700 sm:px-10 sm:text-base [&_h2]:mb-1.5 [&_h2]:font-semibold [&_h2]:text-slate-950 [&_a]:font-semibold [&_a]:text-blue-800 [&_a]:underline [&_a]:underline-offset-4">

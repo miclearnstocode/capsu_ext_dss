@@ -5,6 +5,17 @@ import type { User } from "./client";
 export const SESSION_COOKIE = "capsu_session";
 export const backendUrl = process.env.FLASK_API_URL || "http://127.0.0.1:5400";
 
+export function sessionCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.SESSION_COOKIE_SECURE === "true" ||
+      (process.env.NODE_ENV === "production" && process.env.SESSION_COOKIE_SECURE !== "false"),
+    maxAge: 7 * 24 * 60 * 60,
+    path: "/",
+  };
+}
+
 export async function getSessionUser(token: string): Promise<User | null> {
   const response = await fetch(`${backendUrl}/session`, {
     headers: { cookie: `${SESSION_COOKIE}=${token}` },

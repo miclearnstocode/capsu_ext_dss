@@ -46,8 +46,9 @@ function isFirstQuarter(option: QuarterOption) {
   return /\b(?:q(?:uarter)?\s*1|1st\s*q(?:uarter)?|first\s*q(?:uarter)?)\b/i.test(option.label);
 }
 
-export default function AnalyticsDashboard({ admin = false, loadingShell = false }: {
+export default function AnalyticsDashboard({ admin = false, canSubmit = false, loadingShell = false }: {
   admin?: boolean;
+  canSubmit?: boolean;
   loadingShell?: boolean;
 }) {
   const [quarters, setQuarters] = useState<QuarterOption[]>([]);
@@ -139,8 +140,8 @@ export default function AnalyticsDashboard({ admin = false, loadingShell = false
         </div>
       </header>
       <nav className={styles.adminActions} aria-label="Dashboard shortcuts">
-        {admin ? <Link href="/verify"><ClipboardCheck aria-hidden="true" /> Verify submissions</Link>
-          : <Link href="/submissions"><FileText aria-hidden="true" /> Submit documents</Link>}
+        {admin && <Link href="/verify"><ClipboardCheck aria-hidden="true" /> Verify submissions</Link>}
+        {canSubmit && <Link href="/submissions"><FileText aria-hidden="true" /> Submit documents</Link>}
         <Link href="/reports"><ChartColumn aria-hidden="true" /> Training reports</Link>
       </nav>
       <p role="status" className="mb-4 text-sm text-slate-600">{status}</p>

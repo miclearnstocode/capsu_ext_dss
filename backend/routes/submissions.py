@@ -521,7 +521,7 @@ def submission_quarters():
     ])
 
 
-def submission_status_counts(quarter):
+def submission_status_counts(quarter, *, campus_only=False):
     with db().cursor() as cursor:
         quarters = quarter_options(cursor)
         quarter_ids = {str(item["id"]): item["id"] for item in quarters}
@@ -533,14 +533,14 @@ def submission_status_counts(quarter):
                 abort(400, "Choose a valid reporting quarter.")
             clause, parameters = " AND s.quarter_id = %s", (quarter_ids[quarter],)
 
-        user_clause = " AND s.user_id = %s" if g.user["role"] == "Staff" else ""
-        query_parameters = (*parameters, g.user["id"]) if user_clause else parameters
+        scope = "u.campus_id = %s" if campus_only else "u.role = 'Staff'"
+        query_parameters = (g.user["campus_id"], *parameters) if campus_only else parameters
         forms = []
         for table in TABLE_FIELDS:
             cursor.execute(
                 f"""SELECT s.decision_status, COUNT(*) AS total
                     FROM `{table}` s JOIN tbl_users u ON u.id = s.user_id
-                    WHERE u.role = 'Staff'{clause}{user_clause}
+                    WHERE {scope}{clause}
                     GROUP BY s.decision_status""",
                 query_parameters,
             )
@@ -565,9 +565,10 @@ def review_queue():
 @blueprint.get("/dashboard/submission-summary")
 @authenticated
 def dashboard_submission_summary():
-    if g.user["role"] not in ("Admin", "Staff"):
+    role = g.user["role"]
+    if role not in ("Admin", "Staff", "Extension Chair", "Implementer"):
         abort(403, "This dashboard summary is not available for your role.")
-    _, forms = submission_status_counts(request.args.get("quarter", ""))
+    _, forms = submission_status_counts(request.args.get("quarter", ""), campus_only=role != "Admin")
     return jsonify(forms=forms)
 
 

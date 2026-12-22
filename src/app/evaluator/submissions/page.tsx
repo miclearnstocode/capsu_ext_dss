@@ -1,18 +1,16 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { getUser } from "@/lib/flask-api/server";
-import { dashboardPath } from "@/lib/flask-api/role-routing";
-import ReviewQueue from "./review-queue";
+import { Suspense } from "react";
+import { LoadingSkeleton } from "../../components/loading-skeleton";
+import ReviewQueueRoute from "./review-queue-route";
 
 export const metadata: Metadata = {
-  title: "Submissions | CAPSU Extension Services",
+  title: "Submissions",
 };
 
-export default async function EvaluatorSubmissionsPage({ searchParams }: { searchParams: Promise<{ quarter?: string }> }) {
-  const user = await getUser();
-  if (!user) redirect("/login");
-  if (user.role !== "Evaluator") redirect(dashboardPath(user.role));
-
-  const { quarter } = await searchParams;
-  return <ReviewQueue key={quarter ?? ""} initialQuarter={quarter} />;
+export default function EvaluatorSubmissionsPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton variant="cards" rows={6} label="Loading forms to review" />}>
+      <ReviewQueueRoute />
+    </Suspense>
+  );
 }

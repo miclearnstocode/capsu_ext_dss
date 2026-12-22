@@ -1,11 +1,10 @@
 import re
-from uuid import uuid4
 
 from flask import Blueprint, abort, g, jsonify, request
 from pymysql import IntegrityError
 from werkzeug.security import generate_password_hash
 
-from backend.auth import authenticated
+from backend.auth import authenticated, new_account_id
 from backend.db import db
 from backend.password_policy import PASSWORD_REQUIREMENTS, strong_password
 
@@ -43,9 +42,7 @@ def evaluators():
             abort(400, PASSWORD_REQUIREMENTS)
 
         password_hash = generate_password_hash(password)
-        cursor.execute("SHOW COLUMNS FROM tbl_users LIKE 'id'")
-        auto_id = "auto_increment" in cursor.fetchone()["Extra"]
-        account_id = None if auto_id else str(uuid4())
+        account_id = new_account_id(cursor)
         try:
             cursor.execute(
                 """INSERT INTO tbl_users (id, first_name, last_name, email, password_hash, role)
@@ -56,7 +53,7 @@ def evaluators():
             if error.args[0] != 1062:
                 raise
             abort(409, "An account already uses that email.")
-        account_id = cursor.lastrowid if auto_id else account_id
+        account_id = cursor.lastrowid if account_id is None else account_id
     connection.commit()
     return jsonify(id=account_id, first_name=first, last_name=last, email=email), 201
 

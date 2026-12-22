@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import SubmissionTableIndex from "./table-index";
 
 export const metadata: Metadata = {
-  title: "Submission Forms | CAPSU Extension Services",
+  title: "Submission Forms",
 };
 
 export default function SubmissionTablesPage() {

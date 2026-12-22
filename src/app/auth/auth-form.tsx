@@ -1,10 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, CircleAlert, Mail } from "lucide-react";
-import { login, signup } from "./actions";
+import { login } from "./actions";
+import { startGoogle } from "./google/actions";
 import PasswordInput from "./password-input";
-import RegistrationPasswords from "./registration-passwords";
 import RegistrationDetails, { type RegistrationCampus } from "./registration-details";
+import { SYSTEM_NAME, SYSTEM_SUBTITLE } from "../system-title";
 
 const inputClassName =
   "h-12 w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 text-base text-slate-950 outline-none placeholder:text-slate-500 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20";
@@ -21,8 +22,8 @@ export default function AuthForm({
   const register = mode === "register";
   const title = register ? "Create an account" : "Sign in";
   const description = register
-    ? "Register to access CAPSU Extension Services."
-    : "Access your extension services account.";
+    ? "Use your CAPSU Google account (@capsu.edu.ph) to register."
+    : "Access your account.";
 
   return (
     <main className="min-h-dvh bg-[#f5fbfe] px-4 py-5 font-sans sm:px-8 sm:py-10 lg:grid lg:place-items-center">
@@ -49,11 +50,11 @@ export default function AuthForm({
 
           <div className="max-w-sm">
             <div aria-hidden="true" className="mb-4 h-1 w-8 rounded-full bg-[#ffd700] lg:mb-6" />
-            <p className="text-[clamp(1.85rem,4.7vw,3.6rem)] font-semibold leading-[1.03] tracking-[-0.055em]">
-              Extension Services
+            <p className="text-balance text-[clamp(1.85rem,4.7vw,3.6rem)] font-semibold leading-[1.03] tracking-[-0.055em]">
+              {SYSTEM_NAME}
             </p>
-            <p className="mt-2 text-sm text-[#def4fd] sm:text-base lg:mt-4">
-              Decision Support System
+            <p className="mt-2 text-sm leading-relaxed text-[#def4fd] sm:text-base lg:mt-4">
+              {SYSTEM_SUBTITLE}
             </p>
           </div>
           <div aria-hidden="true" className="hidden lg:block" />
@@ -68,7 +69,7 @@ export default function AuthForm({
               {description}
             </p>
 
-            <form action={register ? signup : login} className="mt-8 space-y-5">
+            <form action={register ? startGoogle.bind(null, "register") : login} className="mt-8 space-y-5">
               {error && (
                 <p role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                   <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -76,46 +77,57 @@ export default function AuthForm({
                 </p>
               )}
 
-              {register && <RegistrationDetails campuses={campuses ?? null} />}
+              {register ? <RegistrationDetails campuses={campuses ?? null} /> : (
+                <>
 
-              <div>
-                <label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-800">
-                  Email address
-                </label>
-                <div className="relative">
-                  <Mail aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-slate-500" />
-                  <input
-                    className={inputClassName}
-                    id="email"
-                    name="email"
-                    type="email"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder="you@example.edu"
-                    required
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-800">
+                      Email address
+                    </label>
+                    <div className="relative">
+                      <Mail aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-slate-500" />
+                      <input
+                        className={inputClassName}
+                        id="email"
+                        name="email"
+                        type="email"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder="you@example.edu"
+                        required
+                      />
+                    </div>
+                  </div>
 
-              {register ? (
-                <RegistrationPasswords className={inputClassName} />
-              ) : (
-                <div>
-                  <label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-800">
-                    Password
-                  </label>
-                  <PasswordInput className={inputClassName} autoComplete="current-password" />
-                </div>
+                  <div>
+                    <label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-800">
+                      Password
+                    </label>
+                    <PasswordInput className={inputClassName} autoComplete="current-password" />
+                  </div>
+                </>
               )}
 
               <button
                 type="submit"
-                className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#0047ab] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0c356a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
+                disabled={register && !campuses?.length}
+                className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#0047ab] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0c356a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {title}
+                {register ? "Register with Google" : title}
                 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
               </button>
+
+              {!register && (
+                <button
+                  type="submit"
+                  formAction={startGoogle.bind(null, "login")}
+                  formNoValidate
+                  className="flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
+                >
+                  Sign in with Google
+                </button>
+              )}
 
               <div className="flex flex-wrap items-center justify-center gap-x-2 border-t border-slate-200 pt-4 text-sm">
                 <span className="text-slate-600">
