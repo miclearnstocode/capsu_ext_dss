@@ -212,7 +212,7 @@ export default function ReportsPage() {
     if (!cesoBar) return [];
     const term = programSearch.trim().toLowerCase();
     return term
-      ? cesoBar.extension_programs.filter((program) => program.program_name.toLowerCase().includes(term))
+      ? cesoBar.extension_programs.filter((program) => (program.program_name ?? "").toLowerCase().includes(term))
       : cesoBar.extension_programs;
   }, [cesoBar, programSearch]);
   const totals = report?.totals;
