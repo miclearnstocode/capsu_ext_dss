@@ -137,11 +137,11 @@ export default function ReportsPage() {
     const options = { signal: controller.signal };
     Promise.all([api<QuarterOption[]>("/quarters", options), api<Profile>("/profile", options)])
       .then(async ([periods, profile]) => {
-        const admin = profile.role === "Admin";
-        const optionsList = admin ? await api<Campus[]>("/campuses", options) : [];
+        const canSelectCampus = profile.role === "Admin" || profile.role === "Evaluator";
+        const optionsList = canSelectCampus ? await api<Campus[]>("/campuses", options) : [];
         if (controller.signal.aborted) return;
         setQuarters(periods);
-        setIsAdmin(admin);
+        setIsAdmin(canSelectCampus);
         setCampuses(optionsList);
         setQuarter(periods[0] ? String(periods[0].id) : "");
         if (!periods.length) setLoading(false);

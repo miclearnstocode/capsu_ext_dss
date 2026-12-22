@@ -73,8 +73,11 @@ def submission_training_report(cursor, quarters, quarter_id, campus_id):
         abort(404, "That reporting quarter does not exist.")
 
     campus = campus_column(cursor)
-    scope, parameters = campus_scope("c.id")
+    university_wide = g.user["role"] in ("Admin", "Evaluator")
+    scope, parameters = ("1 = 1", ()) if university_wide else campus_scope("c.id")
     if campus_id is not None:
+        if not university_wide and campus_id != g.user["campus_id"]:
+            abort(403)
         scope += " AND c.id = %s"
         parameters = (*parameters, campus_id)
     cursor.execute(f"SELECT c.id, c.{campus} AS campus FROM campus c WHERE {scope} ORDER BY campus", parameters)
@@ -118,7 +121,7 @@ def submission_training_report(cursor, quarters, quarter_id, campus_id):
         for item in sorted(quarters, key=lambda item: item["id"])
         if item["id"] <= quarter["id"]
     ][-8:]
-    effective_campus = campus_id if g.user["role"] == "Admin" else g.user["campus_id"]
+    effective_campus = campus_id if g.user["role"] in ("Admin", "Evaluator") else g.user["campus_id"]
     return report_response(quarter, effective_campus, campuses, rows, [], None, history)
 
 
@@ -127,10 +130,11 @@ def submission_training_report(cursor, quarters, quarter_id, campus_id):
 def reports():
     quarter_id = selected_id("quarter")
     campus_id = selected_id("campus")
-    scope, parameters = campus_scope("f.campus_id")
+    university_wide = g.user["role"] in ("Admin", "Evaluator")
+    scope, parameters = ("1 = 1", ()) if university_wide else campus_scope("f.campus_id")
     campus_filter = "" if campus_id is None else " AND f.campus_id = %s"
     if campus_id is not None:
-        if g.user["role"] != "Admin" and campus_id != g.user["campus_id"]:
+        if not university_wide and campus_id != g.user["campus_id"]:
             abort(403)
         parameters = (*parameters, campus_id)
 
@@ -157,8 +161,8 @@ def reports():
         quarter = cursor.fetchone()
         if quarter_id and not quarter:
             abort(404, "That reporting quarter does not exist.")
-        effective_campus = campus_id if g.user["role"] == "Admin" else g.user["campus_id"]
-        if g.user["role"] == "Admin" and campus_id is None:
+        effective_campus = campus_id if g.user["role"] in ("Admin", "Evaluator") else g.user["campus_id"]
+        if g.user["role"] in ("Admin", "Evaluator") and campus_id is None:
             cursor.execute("SELECT id, campus FROM campus ORDER BY campus")
         else:
             cursor.execute("SELECT id, campus FROM campus WHERE id = %s", (effective_campus,))
@@ -260,7 +264,8 @@ def parse_quarter_year_and_num(option):
 def ceso_bar_report():
     quarter_id = selected_id("quarter")
     campus_id = selected_id("campus")
-    if campus_id is not None and g.user["role"] != "Admin" and campus_id != g.user["campus_id"]:
+    university_wide = g.user["role"] in ("Admin", "Evaluator")
+    if campus_id is not None and not university_wide and campus_id != g.user["campus_id"]:
         abort(403)
 
     with db().cursor() as cursor:
@@ -283,7 +288,7 @@ def ceso_bar_report():
                 quarter_map.setdefault(item_quarter, []).append(item["id"])
 
         campus = campus_column(cursor)
-        scope, parameters = campus_scope("c.id")
+        scope, parameters = ("1 = 1", ()) if university_wide else campus_scope("c.id")
         if campus_id is not None:
             scope += " AND c.id = %s"
             parameters = (*parameters, campus_id)
@@ -367,9 +372,9 @@ def ceso_bar_report():
             "weighted_trainees": float(weighted_trainees) if t_records > 0 else None,
         })
 
-    effective_campus = campus_id if g.user["role"] == "Admin" else g.user["campus_id"]
+    effective_campus = campus_id if university_wide else g.user["campus_id"]
     scope_label = campuses[0]["campus"] if effective_campus and campuses else (
-        "University-wide" if g.user["role"] == "Admin" else "Campus unassigned"
+        "University-wide" if university_wide else "Campus unassigned"
     )
     return jsonify(
         year=target_year,
@@ -386,7 +391,7 @@ def report_response(quarter, effective_campus, campuses, rows, monitoring, unive
     return jsonify(
         quarter=quarter,
         scope=campuses[0]["campus"] if effective_campus and campuses else (
-            "University-wide" if g.user["role"] == "Admin" else "Campus unassigned"
+            "University-wide" if g.user["role"] in ("Admin", "Evaluator") else "Campus unassigned"
         ),
         totals=summarize(rows),
         campuses=[{**campus, **summarize(by_campus[campus["id"]])} for campus in campuses],

@@ -56,7 +56,7 @@ function AuthenticatedAppNavigation({ user, children }: { user: User; children: 
     ? [
         { label: "Evaluator dashboard", href: dashboard, icon: House },
         { label: "Submissions", href: "/evaluator/submissions", icon: ClipboardCheck },
-        ...links.filter(({ href }) => href === "/verify" || href === "/notifications"),
+        ...links.filter(({ href }) => href === "/verify" || href === "/reports" || href === "/notifications"),
       ]
     : [
         { label: isAdmin ? "Admin dashboard" : "Dashboard", href: dashboard, icon: House },
