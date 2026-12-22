@@ -12,6 +12,13 @@ from backend.db import db
 COOKIE = "capsu_session"
 
 
+def account_display_name(account):
+    return " ".join(
+        name for field in ("first_name", "last_name")
+        if (name := (account[field] or "").strip()) not in ("", "-")
+    ) or None
+
+
 def new_account_id(cursor):
     cursor.execute("SHOW COLUMNS FROM tbl_users LIKE 'id'")
     return None if "auto_increment" in cursor.fetchone()["Extra"] else str(uuid4())

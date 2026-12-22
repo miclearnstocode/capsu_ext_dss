@@ -12,6 +12,7 @@ import { SUBMISSION_TABLE_LABELS } from "../submissions/table-labels";
 type MappedNotification = {
   id: string;
   message: string;
+  submitter_name: string | null;
   created_at: string;
   read_by_user: string;
 };
@@ -32,6 +33,7 @@ export default function PersonalInbox({ embedded = false }: { embedded?: boolean
           ...item,
           form: SUBMISSION_TABLE_LABELS.find(({ name }) => name === item.form)?.label ?? item.form,
         }),
+        submitter_name: item.submitter_name,
         created_at: new Date(item.created_at).toLocaleString("en-US"),
         read_by_user: item.read_by_user,
       })));
@@ -80,6 +82,9 @@ export default function PersonalInbox({ embedded = false }: { embedded?: boolean
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block whitespace-pre-wrap break-words text-sm font-semibold">{notification.message}</span>
+                  {notification.submitter_name && (
+                    <span className="mt-1 block break-words text-sm text-slate-700">Submitted by <span className="font-semibold">{notification.submitter_name}</span></span>
+                  )}
                   <span className="mt-1 block text-xs text-[#38516e]">{notification.created_at}</span>
                 </span>
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[#38516e]" />

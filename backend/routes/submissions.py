@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint, abort, g, jsonify, request
 from werkzeug.utils import secure_filename
 
-from backend.auth import authenticated
+from backend.auth import account_display_name, authenticated
 from backend.db import db
 from backend.drive import REFERENCE_PREFIX, trash_attachment, upload_attachments
 from backend.routes.lookups import campus_column, quarter_options
@@ -588,6 +588,16 @@ def all_submissions():
         for table_name in tables:
             for row in submission_rows(cursor, table_name, status):
                 rows.append({"submission_type": table_name, **row})
+        if rows and g.user["role"] == "Evaluator":
+            owner_ids = tuple(dict.fromkeys(row["user_id"] for row in rows))
+            placeholders = ", ".join(["%s"] * len(owner_ids))
+            cursor.execute(
+                f"SELECT id, first_name, last_name FROM tbl_users WHERE id IN ({placeholders})",
+                owner_ids,
+            )
+            names = {owner["id"]: account_display_name(owner) for owner in cursor.fetchall()}
+            for row in rows:
+                row["submitter_name"] = names.get(row["user_id"])
     rows.sort(key=lambda row: (row["submission_type"], -row["submission_id"]))
     return jsonify(rows)
 

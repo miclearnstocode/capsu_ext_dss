@@ -19,6 +19,7 @@ type Status = (typeof statuses)[number];
 type Submission = SubmissionRecord & {
   submission_type: string;
   submission_id: number;
+  submitter_name?: string | null;
   decision_status: Status;
 };
 
@@ -79,7 +80,7 @@ function SubmissionDetails({ row, quarters, grouped = false, showAttachments = f
   showAttachments?: boolean;
 }) {
   const entries = Object.entries(row).filter(([name]) =>
-    !["submission_type", "drive_id", "drive_view_url", "attachments"].includes(name) &&
+    !["submission_type", "drive_id", "drive_view_url", "attachments", "submitter_name"].includes(name) &&
     (!grouped || (name !== "submission_id" && name !== "user_id"))
   );
 
@@ -330,7 +331,8 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
   const matchingRows = rows.filter((row) =>
     (!quarterFilter || (quarterFilter === "unassigned" ? row.quarter_id == null : String(row.quarter_id) === quarterFilter)) &&
     (!tableFilter || row.submission_type === tableFilter) &&
-    (!query || submissionTitle(row).toLowerCase().includes(query) || (searchedId && String(row.submission_id).includes(searchedId)))
+    (!query || submissionTitle(row).toLowerCase().includes(query) || row.submitter_name?.toLowerCase().includes(query) ||
+      (searchedId && String(row.submission_id).includes(searchedId)))
   );
   const visibleRows = matchingRows.filter((row) => !statusFilter || row.decision_status === statusFilter);
   const filterTotals: Record<Status, number> = { Pending: 0, Hold: 0, Accepted: 0, Rejected: 0 };
@@ -392,7 +394,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                 <span className="relative mt-1.5 block">
                   <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-slate-500" />
                   <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search by title or ID" className="input input-bordered w-full pl-9" />
+                    placeholder="Search by title, submitter, or ID" className="input input-bordered w-full pl-9" />
                 </span>
               </label>
               <label className="block min-w-0 text-sm font-semibold text-slate-800">
@@ -493,7 +495,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                       <span className="min-w-0">
                         <span className="block break-words text-sm font-semibold text-slate-950 sm:text-base">{submissionTitle(row)}</span>
                         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 sm:text-sm">
-                          <span>#{row.submission_id}</span>
+                          <span>Submitted by: <strong className="font-semibold text-slate-800">{row.submitter_name || "Name unavailable"}</strong></span>
                           <span>{quarterLabel(quarters, row.quarter_id)}</span>
                           {hasSubmissionAttachments(row) && <span className="inline-flex items-center gap-1"><Paperclip aria-hidden="true" className="size-3.5" /> Attachments</span>}
                         </span>
@@ -576,7 +578,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
                 <div className="min-w-0">
                   <h2 id="review-dialog-title" className="line-clamp-2 break-words text-lg font-semibold tracking-tight sm:text-xl">{activeRow ? submissionTitle(activeRow) : "Submission details"}</h2>
                   {activeRow && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 sm:text-sm">
-                    <span>Submission #{activeRow.submission_id}</span>
+                    <span>Submitted by: <strong className="font-semibold text-slate-800">{activeRow.submitter_name || "Name unavailable"}</strong></span>
                     <span>{quarterLabel(quarters, activeRow.quarter_id)}</span>
                     <StatusChip status={activeRow.decision_status} />
                   </div>}

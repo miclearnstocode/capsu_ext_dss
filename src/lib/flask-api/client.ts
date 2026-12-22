@@ -36,6 +36,7 @@ export type Notification = {
   submission_id: number;
   form: string;
   campus: string;
+  submitter_name: string | null;
   status: string;
   reason: string | null;
   read_by_user: "read" | "unread";
