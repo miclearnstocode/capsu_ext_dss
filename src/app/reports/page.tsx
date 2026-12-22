@@ -2,97 +2,39 @@
 
 import { LoadingSkeleton } from "../components/loading-skeleton";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Download, Printer } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { CheckSquare, Download, Printer, X } from "lucide-react";
 import PageHeading from "../components/page-heading";
 import { api, attachmentUrl, type Campus, type Profile } from "@/lib/flask-api/client";
-import { quarterOptionLabel, type QuarterOption, type SurveySummary, type TrainingReport } from "@/lib/flask-api/reports";
+import {
+  quarterOptionLabel,
+  type CesoBarReport,
+  type QuarterOption,
+  type TrainingReport,
+} from "@/lib/flask-api/reports";
 
-const views = ["General", "Monitoring", "Evaluation"] as const;
+const views = ["General", "CESO BAR"] as const;
 type View = typeof views[number];
 type Cell = string | number | null;
 type Row = { key: string; cells: Cell[]; file?: string | null };
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const text = (value: Cell) => typeof value === "number" ? number.format(value) : value ?? "—";
 const scores = [1, 2, 3, 4, 5] as const;
-const percent = (value: number | null) => value === null ? null : `${number.format(value)}%`;
-const monitoringFields = [
-  ["a1_rec_impl_programs", "A1 implemented programs"],
-  ["a1_a", "A1.a"],
-  ["a2_num_benef_serv", "A2 beneficiaries served"],
-  ["a3_comm_rated_good_or_better", "A3 rated Good or better"],
-  ["a3_a_rated_timeliness_good_or_better", "A3.a timeliness rated Good or better"],
-  ["a4_num_adopters_engaged", "A4 adopters engaged"],
-  ["a5_num_impact_assesment", "A5 impact assessments"],
-  ["a5_a", "A5.a"],
-  ["a5_b_awards_related_extension", "A5.b extension awards"],
-  ["a5_1_num_technologies", "A5.1 technologies"],
-  ["a5_2_num_viable_demo", "A5.2 viable demos"],
-  ["a6_funding_extension_services", "A6 extension funding"],
-  ["a6_1_utilization_rate_all_funds", "A6.1 funds utilization (%)"],
-  ["a7_supp_environment", "A7 supporting environment"],
-  ["b_linkages", "B linkages"],
-  ["c_publication_num", "C publications"],
-  ["d_institutionalized_monitoring", "D institutionalized monitoring"],
-  ["e_num_extension_activities_featured", "E activities featured"],
-  ["f_hrcesce", "F HRCESCE"],
-] as const;
 
-function reportTable(report: TrainingReport, view: View): { headers: string[]; rows: Row[] } {
-  if (view === "General") {
-    return {
-      headers: ["Form", "Campus", "Training", "Venue", "Start", "End", "Days", "Duration weight", "Trainees",
-        "Weighted trainees", "Surveyed", ...scores.map((score) => `Quality ${score}`),
-        ...scores.map((score) => `Timeliness ${score}`), "Supporting document"],
-      rows: report.activities.map((activity) => ({
-        key: String(activity.form_id),
-        file: activity.support_file_path,
-        cells: [
-          activity.form_id, activity.campus, activity.training, activity.venue, activity.date_from, activity.date_to,
-          activity.duration, activity.duration_weight, activity.num_persons_trained, activity.weighted_trainees,
-          activity.num_trainees_surveyed, ...scores.map((score) => activity[`quality_${score}`]),
-          ...scores.map((score) => activity[`timeliness_${score}`]), activity.attachment_available || activity.support_file_path ? "Available" : "—",
-        ],
-      })),
-    };
-  }
-
-  const groups = [
-    ...report.campuses.map((campus) => ({
-      ...campus,
-      label: campus.campus,
-      monitoring: report.monitoring.find((entry) => entry.campus_id === campus.id),
-    })),
-    ...(report.scope === "University-wide"
-      ? [{ ...report.totals, label: "University-wide total", monitoring: report.university_monitoring }]
-      : []),
-  ];
-  if (view === "Monitoring") {
-    return {
-      headers: ["Campus", "Submitted", "Pending", "Hold", "Approved", "Rejected", "Supporting documents",
-        "Approval rate", ...monitoringFields.map(([, label]) => label)],
-      rows: groups.map((group) => ({
-        key: group.label,
-        cells: [group.label, group.submitted, group.pending, group.hold, group.approved, group.rejected, group.supporting_documents,
-          percent(group.submitted ? group.approved / group.submitted * 100 : null),
-          ...monitoringFields.map(([key]) => {
-            const value = group.monitoring?.[key];
-            return typeof value === "number" ? value : null;
-          })],
-      })),
-    };
-  }
-
-  const surveyCells = (summary: SurveySummary) => [
-    ...summary.counts, summary.responses, summary.average, percent(summary.good_or_better_percent),
-  ];
+function reportTable(report: TrainingReport): { headers: string[]; rows: Row[] } {
   return {
-    headers: ["Campus", ...["Quality", "Timeliness"].flatMap((label) => [
-      ...scores.map((score) => `${label} ${score}`), `${label} responses`, `${label} average / 5`, `${label} 3–5`,
-    ])],
-    rows: groups.map((group) => ({
-      key: group.label,
-      cells: [group.label, ...surveyCells(group.quality), ...surveyCells(group.timeliness)],
+    headers: ["Form", "Campus", "Training", "Venue", "Start", "End", "Days", "Duration weight", "Trainees",
+      "Weighted trainees", "Surveyed", ...scores.map((score) => `Quality ${score}`),
+      ...scores.map((score) => `Timeliness ${score}`), "Supporting document"],
+    rows: report.activities.map((activity) => ({
+      key: String(activity.form_id),
+      file: activity.support_file_path,
+      cells: [
+        activity.form_id, activity.campus, activity.training, activity.venue, activity.date_from, activity.date_to,
+        activity.duration, activity.duration_weight, activity.num_persons_trained, activity.weighted_trainees,
+        activity.num_trainees_surveyed, ...scores.map((score) => activity[`quality_${score}`]),
+        ...scores.map((score) => activity[`timeliness_${score}`]), activity.attachment_available || activity.support_file_path ? "Available" : "—",
+      ],
     })),
   };
 }
@@ -104,7 +46,7 @@ function quoteCsv(value: Cell) {
 }
 
 function downloadCsv(report: TrainingReport, view: View) {
-  const { headers, rows } = reportTable(report, view);
+  const { headers, rows } = reportTable(report);
   const quarter = report.quarter;
   if (!quarter) return;
   const { totals } = report;
@@ -123,7 +65,53 @@ function downloadCsv(report: TrainingReport, view: View) {
   }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${view.toLowerCase()}-report-${quarterOptionLabel(quarter).toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+  link.download = `${view.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-report-${quarterOptionLabel(quarter).toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function cesoBarRows(cesoBar: CesoBarReport, selectedProgramIds: Set<number>) {
+  const quarterRows = cesoBar.quarters.map((q) => {
+    const selectedInQuarter = cesoBar.extension_programs.filter(
+      (program) => program.quarter_number === q.quarter_number && selectedProgramIds.has(program.submission_id),
+    ).length;
+    const hasQuarterActivity = q.has_partnerships || q.has_trainees || selectedInQuarter > 0;
+    return {
+      key: String(q.quarter_number),
+      label: q.label,
+      active_partnerships: q.active_partnerships,
+      weighted_trainees: q.weighted_trainees,
+      extension_programs: hasQuarterActivity ? selectedInQuarter : null,
+    };
+  });
+  const totalPartnerships = quarterRows.reduce((sum, row) => sum + (row.active_partnerships ?? 0), 0);
+  const totalTrainees = quarterRows.reduce((sum, row) => sum + (row.weighted_trainees ?? 0), 0);
+  const totalPrograms = quarterRows.reduce((sum, row) => sum + (row.extension_programs ?? 0), 0);
+  return {
+    quarterRows,
+    totals: {
+      active_partnerships: totalPartnerships,
+      weighted_trainees: totalTrainees,
+      extension_programs: totalPrograms,
+    },
+  };
+}
+
+function downloadCesoBarCsv(cesoBar: CesoBarReport, selectedProgramIds: Set<number>) {
+  const { quarterRows, totals } = cesoBarRows(cesoBar, selectedProgramIds);
+  const lines: Cell[][] = [
+    [`CESO BAR ${cesoBar.year}`, cesoBar.scope],
+    [],
+    ["Quarter", "Active Partnerships", "Weighted Trainees", "Extension Programs"],
+    ...quarterRows.map((row) => [row.label, row.active_partnerships, row.weighted_trainees, row.extension_programs]),
+    ["Total", totals.active_partnerships, totals.weighted_trainees, totals.extension_programs],
+  ];
+  const url = URL.createObjectURL(new Blob(["\uFEFF", lines.map((row) => row.map(quoteCsv).join(",")).join("\r\n")], {
+    type: "text/csv;charset=utf-8",
+  }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `ceso-bar-${cesoBar.year}.csv`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -136,6 +124,10 @@ export default function ReportsPage() {
   const [quarter, setQuarter] = useState("");
   const [campus, setCampus] = useState("");
   const [report, setReport] = useState<TrainingReport | null>(null);
+  const [cesoBar, setCesoBar] = useState<CesoBarReport | null>(null);
+  const [selectedProgramIds, setSelectedProgramIds] = useState<Set<number>>(new Set());
+  const [programModalOpen, setProgramModalOpen] = useState(false);
+  const [programSearch, setProgramSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [setupError, setSetupError] = useState("");
   const [reportError, setReportError] = useState("");
@@ -168,20 +160,61 @@ export default function ReportsPage() {
     const controller = new AbortController();
     const query = new URLSearchParams({ quarter });
     if (campus) query.set("campus", campus);
-    api<TrainingReport>(`/reports?${query}`, { signal: controller.signal })
-      .then((data) => { if (!controller.signal.aborted) setReport(data); })
+    Promise.all([
+      api<TrainingReport>(`/reports?${query}`, { signal: controller.signal }),
+      api<CesoBarReport>(`/reports/ceso-bar?${query}`, { signal: controller.signal }),
+    ])
+      .then(([data, cesoData]) => {
+        if (controller.signal.aborted) return;
+        setReport(data);
+        setCesoBar(cesoData);
+        const validIds = new Set(cesoData.extension_programs.map((program) => program.submission_id));
+        const storageKey = `ceso-bar-programs:${cesoData.year}:${campus || "all"}`;
+        try {
+          const saved = window.localStorage.getItem(storageKey);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              setSelectedProgramIds(new Set(parsed.filter((id): id is number => typeof id === "number" && validIds.has(id))));
+              return;
+            }
+          }
+        } catch {
+          // Ignore storage errors and fall back to empty selection.
+        }
+        setSelectedProgramIds(new Set());
+      })
       .catch((error) => { if (!controller.signal.aborted) setReportError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [quarter, campus]);
 
+  useEffect(() => {
+    if (!cesoBar) return;
+    const storageKey = `ceso-bar-programs:${cesoBar.year}:${campus || "all"}`;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...selectedProgramIds]));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [cesoBar, campus, selectedProgramIds]);
+
   const updateFilter = (update: (value: string) => void, value: string) => {
     setLoading(true);
     setReportError("");
     setReport(null);
+    setCesoBar(null);
     update(value);
   };
-  const table = report ? reportTable(report, view) : null;
+  const table = report && view === "General" ? reportTable(report) : null;
+  const cesoBarData = useMemo(() => (cesoBar ? cesoBarRows(cesoBar, selectedProgramIds) : null), [cesoBar, selectedProgramIds]);
+  const filteredPrograms = useMemo(() => {
+    if (!cesoBar) return [];
+    const term = programSearch.trim().toLowerCase();
+    return term
+      ? cesoBar.extension_programs.filter((program) => program.program_name.toLowerCase().includes(term))
+      : cesoBar.extension_programs;
+  }, [cesoBar, programSearch]);
   const totals = report?.totals;
 
   return (
@@ -205,10 +238,21 @@ export default function ReportsPage() {
           </label>
         )}
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <button disabled={!report?.quarter || loading} type="button" className="btn btn-outline" onClick={() => report && downloadCsv(report, view)}>
+          <button
+            disabled={(view === "CESO BAR" ? !cesoBar : !report?.quarter) || loading}
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              if (view === "CESO BAR" && cesoBar) {
+                downloadCesoBarCsv(cesoBar, selectedProgramIds);
+              } else if (report && view !== "CESO BAR") {
+                downloadCsv(report, view);
+              }
+            }}
+          >
             <Download aria-hidden="true" className="size-4" /> CSV
           </button>
-          <button disabled={!report?.quarter || loading} type="button" className="btn btn-primary" onClick={() => window.print()}>
+          <button disabled={(view === "CESO BAR" ? !cesoBar : !report?.quarter) || loading} type="button" className="btn btn-primary" onClick={() => window.print()}>
             <Printer aria-hidden="true" className="size-4" /> Print
           </button>
         </div>
@@ -225,6 +269,71 @@ export default function ReportsPage() {
 
       {setupError || reportError ? <p role="alert" className="workspace-error">{setupError || reportError}</p>
         : loading ? <LoadingSkeleton variant="table" rows={6} label="Loading report" />
+        : view === "CESO BAR" ? (
+          !cesoBar || !cesoBarData ? <p className="workspace-panel workspace-status">No CESO BAR data available.</p> : (
+            <section className="workspace-panel report-content" aria-labelledby="report-heading">
+              <header className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-6">
+                <div>
+                  <h2 id="report-heading" className="text-xl font-semibold">CESO BAR {cesoBar.year}</h2>
+                  <p className="mt-1 text-sm text-[#38516e]">{cesoBar.scope}</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline print:hidden"
+                  onClick={() => setProgramModalOpen(true)}
+                >
+                  <CheckSquare aria-hidden="true" className="size-4" />
+                  Select Extension Programs ({selectedProgramIds.size}/{cesoBar.extension_programs.length})
+                </button>
+              </header>
+              <div className="px-4 pb-4 sm:px-6">
+                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {([
+                    ["Active Partnerships", cesoBarData.totals.active_partnerships],
+                    ["Weighted Trainees", cesoBarData.totals.weighted_trainees],
+                    ["Extension Programs", cesoBarData.totals.extension_programs],
+                  ] as const).map(([label, value]) => (
+                    <div key={label} className="rounded-xl bg-blue-50 p-3">
+                      <dt className="text-xs text-[#38516e]">{label}</dt>
+                      <dd className="mt-1 text-xl font-semibold">{text(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-3 text-sm text-[#38516e]">
+                  Active Partnerships sum approved Linkages partner agency counts. Weighted Trainees sum approved Trainings weighted trainee counts. Extension Programs count approved titles you select as BOR-approved and conducted.
+                </p>
+              </div>
+              <div className="workspace-table-frame" tabIndex={0} role="region" aria-label="CESO BAR report table">
+                <table className="workspace-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Quarter</th>
+                      <th scope="col">Active Partnerships</th>
+                      <th scope="col">Weighted Trainees</th>
+                      <th scope="col">Extension Programs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cesoBarData.quarterRows.map((row) => (
+                      <tr key={row.key}>
+                        <td>{row.label}</td>
+                        <td>{row.active_partnerships === null ? "—" : text(row.active_partnerships)}</td>
+                        <td>{row.weighted_trainees === null ? "—" : text(row.weighted_trainees)}</td>
+                        <td>{row.extension_programs === null ? "—" : text(row.extension_programs)}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-slate-50 font-semibold">
+                      <td>Total</td>
+                      <td>{text(cesoBarData.totals.active_partnerships)}</td>
+                      <td>{text(cesoBarData.totals.weighted_trainees)}</td>
+                      <td>{text(cesoBarData.totals.extension_programs)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )
+        )
         : !report?.quarter || !table || !totals ? <p className="workspace-panel workspace-status">No reporting quarters are configured.</p>
         : (
           <section className="workspace-panel report-content" aria-labelledby="report-heading">
@@ -243,29 +352,6 @@ export default function ReportsPage() {
                     </div>
                   ))}
                 </dl>
-              )}
-              {view === "Monitoring" && (
-                <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {([
-                    ["Submitted", totals.submitted], ["Pending", totals.pending], ["Hold", totals.hold], ["Approved", totals.approved],
-                    ["Rejected", totals.rejected], ["Supporting documents", totals.supporting_documents],
-                  ] as const).map(([label, value]) => (
-                    <div key={label} className="rounded-xl bg-blue-50 p-3">
-                      <dt className="text-xs text-[#38516e]">{label}</dt>
-                      <dd className="mt-1 text-xl font-semibold">{text(value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-              {view === "Monitoring" && (
-                <p className="mt-3 text-sm text-[#38516e]">
-                  Verification counts come from submitted trainings. When campus monitoring entries exist, the university total sums their count indicators and averages reported funds-utilization rates.
-                </p>
-              )}
-              {view === "Evaluation" && (
-                <p className="mt-3 text-sm text-[#38516e]">
-                  Approved trainings only. Average scores are weighted by response count. The 3–5 columns show the share rated Good or better.
-                </p>
               )}
             </header>
             {table.rows.length ? (
@@ -286,13 +372,117 @@ export default function ReportsPage() {
                   </tbody>
                 </table>
               </div>
-            ) : <p className="workspace-status">{
-              view === "General" ? "No approved training records for this quarter."
-                : view === "Monitoring" ? "No campus records available for this quarter."
-                  : "No campus records available."
-            }</p>}
+            ) : <p className="workspace-status">No approved training records for this quarter.</p>}
           </section>
         )}
+
+      {programModalOpen && cesoBar && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ceso-programs-modal-title"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 id="ceso-programs-modal-title" className="text-lg font-semibold text-slate-950">
+                  Select Extension Programs ({cesoBar.year})
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Choose approved extension programs conducted and approved in the BOR to include in the CESO BAR count.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close"
+                onClick={() => setProgramModalOpen(false)}
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </header>
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
+              <input
+                type="search"
+                value={programSearch}
+                onChange={(event) => setProgramSearch(event.target.value)}
+                placeholder="Search extension program title…"
+                aria-label="Search extension program title"
+                className="input input-bordered input-sm min-w-0 flex-1 bg-white"
+              />
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setSelectedProgramIds(new Set(cesoBar.extension_programs.map((program) => program.submission_id)))}
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setSelectedProgramIds(new Set())}
+              >
+                Clear all
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto p-5">
+              {filteredPrograms.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-600">
+                  {cesoBar.extension_programs.length === 0
+                    ? `No approved extension programs found for ${cesoBar.year}.`
+                    : "No extension programs match your search."}
+                </p>
+              ) : (
+                filteredPrograms.map((program) => {
+                  const checked = selectedProgramIds.has(program.submission_id);
+                  return (
+                    <label
+                      key={program.submission_id}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
+                        checked ? "border-blue-300 bg-blue-50/60" : "border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) => {
+                          setSelectedProgramIds((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) {
+                              next.add(program.submission_id);
+                            } else {
+                              next.delete(program.submission_id);
+                            }
+                            return next;
+                          });
+                        }}
+                        className="checkbox checkbox-primary checkbox-sm mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-slate-900">{program.program_name}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          {program.quarter_number ? `Q${program.quarter_number}` : "Unmapped quarter"}
+                          {program.status ? ` · ${program.status}` : ""}
+                          {cesoBar.scope === "University-wide" ? ` · ${program.campus}` : ""}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+            <footer className="flex items-center justify-between border-t border-slate-200 px-5 py-3">
+              <span className="text-sm text-slate-600">
+                {selectedProgramIds.size} of {cesoBar.extension_programs.length} selected
+              </span>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setProgramModalOpen(false)}>
+                Done
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

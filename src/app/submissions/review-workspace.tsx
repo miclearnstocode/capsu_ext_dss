@@ -108,7 +108,7 @@ function SubmissionDetails({ row, quarters, grouped = false, showAttachments = f
       { label: overview, fields: overviewFields },
       { label: "Dates", fields: dateFields },
       { label: "Reporting and status", fields: ["quarter_id", "status", "decision_status"] },
-      { label: "People and partners", fields: ["authors", "presenter_name", "participants", "awarding_body", "partner_agencies", "department", "competency", "competency_area_level", "expertise_skill"] },
+      { label: "People and partners", fields: ["authors", "presenter_name", "participants", "awarding_body", "partner_agencies", "num_partner_agencies", "department", "competency", "competency_area_level", "expertise_skill"] },
       { label: "Measures and ratings", fields: [
         "clients_served", "clients_surveyed", "persons_trained", "persons_trained_weighted", "trainees_surveyed",
         "net_income", "extension_hours", "annual_roi", "irr",
@@ -349,6 +349,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
   }
 
   const isEvaluator = user?.role === "Evaluator";
+  const isStaff = user?.role === "Staff";
   const activeRow = rows.find((row) => rowKey(row) === activeKey);
   const activeRemarks = activeRow ? remarks[rowKey(activeRow)] ?? "" : "";
 
@@ -371,12 +372,12 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
         </Link>
       )}
       <PageHeading
-        title={form ? tableLabel(form) : user?.role === "Staff" ? "My Submissions" : "Review Submissions"}
+        title={form ? tableLabel(form) : isStaff ? "My Submissions" : "Review Submissions"}
         description={form
           ? "Review submissions, check supporting documents, and record your decision."
-          : user?.role === "Admin" || user?.role === "Evaluator"
-            ? "View staff submissions and their current decisions."
-            : "View your submissions and their current decision status."}
+          : isStaff
+            ? "View your submissions and their current decision status."
+            : "View submission totals by form, quarter, and review status."}
       />
       {error ? <p className="workspace-error mb-4" role="alert">{error}</p> : null}
       {notice && !activeRow ? <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p> : null}
@@ -513,7 +514,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
               </ul>
             </section>
           ) : null
-        ) : (
+        ) : isStaff ? (
           <div id="submission-results" tabIndex={-1} className="grid scroll-mt-4 gap-4">
             {visibleRows.map((row) => (
               <button
@@ -548,7 +549,7 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
               </button>
             ))}
           </div>
-        )
+        ) : null
       ) : form && !error ? (
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-10 text-center">
           <ClipboardList aria-hidden="true" className="mx-auto mb-3 size-6 text-blue-800" />
@@ -561,9 +562,9 @@ export default function ReviewWorkspace({ form, initialQuarter = "" }: { form?: 
         </section>
       ) : null}
 
-      {!form && !isEvaluator && !loading && visibleRows.length > 0 && <ScrollToSubmissions />}
+      {!form && isStaff && !loading && visibleRows.length > 0 && <ScrollToSubmissions />}
 
-      {((isEvaluator && form) || user?.role === "Staff") && (
+      {((isEvaluator && form) || isStaff) && (
         <dialog ref={dialog} aria-labelledby="review-dialog-title"
           onCancel={(event) => { if (event.target === event.currentTarget && busy) event.preventDefault(); }}
           onClose={(event) => {

@@ -60,3 +60,29 @@ export type TrainingReport = {
   university_monitoring: CampusMonitoring | null;
   history: ((Omit<Quarter, "id"> | { id: number; label: string }) & { approved: number })[];
 };
+
+export type CesoBarQuarter = {
+  quarter_number: 1 | 2 | 3 | 4;
+  label: string;
+  has_partnerships: boolean;
+  has_trainees: boolean;
+  active_partnerships: number | null;
+  weighted_trainees: number | null;
+};
+
+export type CesoBarExtensionProgram = {
+  submission_id: number;
+  program_name: string;
+  quarter_id: number;
+  quarter_number: 1 | 2 | 3 | 4 | null;
+  status: string | null;
+  campus_id: number;
+  campus: string;
+};
+
+export type CesoBarReport = {
+  year: number;
+  scope: string;
+  quarters: CesoBarQuarter[];
+  extension_programs: CesoBarExtensionProgram[];
+};

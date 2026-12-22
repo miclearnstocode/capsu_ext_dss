@@ -70,6 +70,7 @@ export function friendlyLabel(column: string) {
     is_utilized: "Used in extension work",
     is_published: "Published",
     net_income: "Net income",
+    num_partner_agencies: "No. of Partner Agencies",
     support_link: "Link to Support",
     irr: "Internal rate of return",
     drive_view_url: "Supporting attachment",

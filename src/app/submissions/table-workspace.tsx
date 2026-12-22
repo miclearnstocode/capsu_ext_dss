@@ -2,7 +2,7 @@
 
 import { LoadingSkeleton } from "../components/loading-skeleton";
 
-import { Check, ChevronDown, ClipboardList } from "lucide-react";
+import { Check, ChevronDown, ClipboardList, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import PageHeading from "../components/page-heading";
@@ -122,6 +122,7 @@ function submissionFieldLabel(table: string, field: string) {
     mandated_priority_program: "Mandated/Priority Programs/Academic Program",
     project_name: "Name of Extension Program/Project",
     partner_agencies: "Name of Partner Agencies involved in the Program/Projects (LGU, Community, Industry, SMEs, NGOs)",
+    num_partner_agencies: "No. of Partner Agencies",
     scope: "Is it International, National, Regional, Local?",
     start_date: "Start Date",
     date_ended: "Date if Project has Ended",
@@ -149,8 +150,8 @@ function submissionFieldLabel(table: string, field: string) {
     date_to: "Date To (MM/DD/YYYY)",
     duration: "Duration",
     persons_trained: "No. of persons trained",
-    persons_trained_weighted: "No. of persons trained WEIGHTED by length of training (see legend for weights; indicate formula)",
-    weight_persons_trained: "No. of persons trained WEIGHTED by length of training (see legend for weights; indicate formula)",
+    persons_trained_weighted: "No. of persons trained WEIGHTED by length of training",
+    weight_persons_trained: "No. of persons trained WEIGHTED by length of training",
     trainees_surveyed: "No. of trainees surveyed",
     course_rating_1: "1",
     course_rating_2: "2",
@@ -207,14 +208,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [replacements, setReplacements] = useState<Record<string, PendingAttachment>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [endDateEdit, setEndDateEdit] = useState<{ id: number; value: string } | null>(null);
-  const [endDateError, setEndDateError] = useState("");
   const needsQuarter = reportingPeriod ? reportingPeriod.quarter === "" && editingId === null : !values.quarter_id;
   const submitBlocked = quarters.length === 0 && (!reportingPeriod || editingId === null)
     ? "No reporting quarters are configured. Ask an administrator to add one before submitting."
     : needsQuarter
       ? reportingPeriod
-        ? "Close this form and select a reporting quarter on the Submission Forms page to enable Create submission."
+        ? "Close this form and select a reporting quarter on the Submission Forms page before saving."
         : "Select a reporting quarter in this form before saving."
       : "";
   const [loading, setLoading] = useState(true);
@@ -262,11 +261,16 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   const missingFields = fields.filter(({ name, required }) =>
     required && name !== "quarter_id" && !String(values[name] ?? "").trim()
   );
-  const incompleteNewSubmission = editingId === null && missingFields.length > 0;
-  const showMissingFields = incompleteNewSubmission || (showRequired && missingFields.length > 0);
+  const hasDraft = editingId === null && (
+    attachments.length > 0 || fields.some(({ name, default: defaultValue }) =>
+      String(values[name] ?? "").trim() !== String(defaultValue ?? "").trim()
+    )
+  );
+  const showMissingFields = (hasDraft || showRequired) && missingFields.length > 0;
+  const submitWarning = saveError || ((hasDraft || showRequired) ? submitBlocked : "");
   const submitDescription = [
     showMissingFields && `${submitMessageId}-required`,
-    (submitBlocked || saveError) && submitMessageId,
+    submitWarning && submitMessageId,
   ].filter(Boolean).join(" ") || undefined;
   const visibleRows = quarterFilter ? rows.filter((row) => String(row.quarter_id) === quarterFilter) : rows;
   const columns = Object.keys(rows[0] ?? {}).filter((column) =>
@@ -306,8 +310,6 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
   function beginEdit(row: Submission) {
     setShowRequired(false);
     setSaveError("");
-    setEndDateEdit(null);
-    setEndDateError("");
     const next = initialValues(fields);
     for (const field of fields) {
       const value = row[field.name];
@@ -341,14 +343,15 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!definition || saving || submitBlocked) return;
+    if (!definition || saving) return;
     const form = event.currentTarget;
     setSaveError("");
     setNotice("");
-    if (missingFields.length) {
+    if (submitBlocked || missingFields.length) {
       setShowRequired(true);
-      const first = form.elements.namedItem(missingFields[0].name);
-      if (first instanceof HTMLElement) first.focus();
+      const first = form.elements.namedItem(submitBlocked && needsQuarter ? "quarter_id" : missingFields[0]?.name ?? "");
+      if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+      form.scrollIntoView({ block: "start" });
       return;
     }
     if (!form.reportValidity()) return;
@@ -390,36 +393,12 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
         await refresh();
       } catch {
         setSaveError("Submission saved. Refresh the page to update the list.");
+        form.scrollIntoView({ block: "start" });
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to save submission.";
       setSaveError(`Submission was not saved. ${message}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function updateEndDate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!endDateEdit || saving) return;
-    const { id, value } = endDateEdit;
-    const date = value || null;
-    setSaving(true);
-    setEndDateError("");
-    setNotice("");
-    try {
-      await api(`/submissions/${encodeURIComponent(table)}/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ date_ended: date }),
-      });
-      setRows((current) => current.map((row) =>
-        Number(row.submission_id) === id ? { ...row, date_ended: date } : row
-      ));
-      setEndDateEdit(null);
-      setNotice("End date updated.");
-    } catch (cause) {
-      setEndDateError(cause instanceof Error ? cause.message : "Unable to update the end date.");
+      form.scrollIntoView({ block: "start" });
     } finally {
       setSaving(false);
     }
@@ -465,6 +444,22 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                 <p className="text-sm text-slate-600">
                   Reporting quarter: {quarterLabel(quarters, Number(editingId === null ? reportingPeriod.quarter : values.quarter_id))}
                 </p>
+              )}
+              {(showMissingFields || submitWarning) && (
+                <div role={showRequired || saveError ? "alert" : "status"} className="workspace-error flex items-start gap-3">
+                  <TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                  <div className="space-y-2">
+                    {submitWarning && <p id={submitMessageId}>{submitWarning}</p>}
+                    {showMissingFields && (
+                      <div id={`${submitMessageId}-required`}>
+                        <p className="font-semibold">Complete the required fields before saving.</p>
+                        <ul className="mt-1 list-disc pl-5">
+                          {missingFields.map(({ name }) => <li key={name}>{submissionFieldLabel(table, name)}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
                 {(() => {
@@ -601,6 +596,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     <label key={field.name} className={field.kind === "textarea" ||
                       (table === "adopters_engaged" && field.name === "adopter_name") ||
                       (table === "advisory_services" && field.name === "title") ||
+                      (table === "extension_publications" && field.name === "title") ||
                       (table === "awards_recognitions" && field.name === "support_link") ? "sm:col-span-2" : ""}>
                       <span className="mb-1.5 block text-sm font-medium text-slate-800">
                         {label}{field.required ? <span aria-hidden="true"> *</span> : null}
@@ -652,10 +648,21 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                             : field.kind === "integer" || field.kind === "decimal" ? "number" : field.kind}
                           placeholder={field.kind === "url" ? "Paste post or support link" : undefined}
                           step={field.kind === "integer" ? "1" : field.kind === "decimal" ? "any" : undefined}
+                          min={field.kind === "integer" || field.kind === "decimal" ? 0 : undefined}
                           value={String(value)}
                           required={field.required}
                           maxLength={field.max_length}
-                          onChange={(event) => setField(field.name, event.target.value)}
+                          onKeyDown={field.kind === "integer" || field.kind === "decimal"
+                            ? (event) => {
+                              if (event.key === "-") event.preventDefault();
+                            }
+                            : undefined}
+                          onChange={(event) => {
+                            const nextValue = field.kind === "integer" || field.kind === "decimal"
+                              ? event.target.value.replace(/-/g, "")
+                              : event.target.value;
+                            setField(field.name, nextValue);
+                          }}
                           className="input input-bordered w-full aria-invalid:ring-1 aria-invalid:ring-red-600"
                         />
                       )}
@@ -720,6 +727,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           "mandated_priority_program",
                           "project_name",
                           "partner_agencies",
+                          "num_partner_agencies",
                         ]);
                       }
                       if (field.name === "scope") {
@@ -741,13 +749,13 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                         return renderFieldCard("iec-publication-details", "Publication details", [
                           "title",
                           "authors",
-                          "date_published",
                         ]);
                       }
                       if (field.name === "is_utilized") {
-                        return renderFieldCard("iec-data", "2025 data only (developed this 2025)", [
+                        return renderFieldCard("iec-status", "Utilization and publication", [
                           "is_utilized",
                           "is_published",
+                          "date_published",
                         ]);
                       }
                       if (field.name === "attachment") {
@@ -761,10 +769,19 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                         return renderFieldCard("training-information", "Training information", [
                           "title",
                           "venue",
+                        ]);
+                      }
+                      if (field.name === "date_from") {
+                        return renderFieldCard("training-schedule", "Dates and duration", [
                           "date_from",
                           "date_to",
                           "duration",
+                        ]);
+                      }
+                      if (field.name === "persons_trained") {
+                        return renderFieldCard("training-participants", "Participants and survey", [
                           "persons_trained",
+                          "persons_trained_weighted",
                           "trainees_surveyed",
                         ]);
                       }
@@ -832,26 +849,6 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       }
                       return null;
                     }
-                    if (table === "extension_publications") {
-                      if (field.name === "quarter_id") return renderField(field);
-                      if (field.name === "title") {
-                        return renderFieldCard("publication-details", "Publication details", [
-                          "title",
-                          "authors",
-                          "date_published",
-                        ]);
-                      }
-                      if (field.name === "is_utilized") {
-                        return renderFieldCard("publication-year-data", "2025 data only (developed this 2025)", [
-                          "is_utilized",
-                          "is_published",
-                        ]);
-                      }
-                      if (field.name === "attachment") {
-                        return renderFieldCard("publication-attachments", "Supporting attachments", ["attachment"]);
-                      }
-                      return null;
-                    }
                     if (table === "viable_demo_projects") {
                       if (field.name === "quarter_id") return renderField(field);
                       if (field.name === "demo_project_name") {
@@ -863,14 +860,35 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                       }
                       return null;
                     }
-                    if (table === "advisory_services" && field.name === "advisory_rating_1") {
-                      return renderAdvisoryRatingGroup("advisory_rating", "Advisory rating — number of clients by rating");
+                    if (table === "advisory_services") {
+                      if (field.name === "quarter_id") return renderField(field);
+                      if (field.name === "title") {
+                        return renderFieldCard("advisory-information", "Advisory information", [
+                          "title",
+                          "venue",
+                          "service_date",
+                        ]);
+                      }
+                      if (field.name === "clients_served") {
+                        return renderFieldCard("advisory-clients", "Clients and survey", [
+                          "clients_served",
+                          "clients_surveyed",
+                        ]);
+                      }
+                      if (field.name === "advisory_rating_1") {
+                        return renderAdvisoryRatingGroup("advisory_rating", "Advisory rating — number of clients by rating");
+                      }
+                      if (field.name === "timeliness_rating_1") {
+                        return renderAdvisoryRatingGroup("timeliness_rating", "Timeliness rating — number of clients by rating");
+                      }
+                      if (field.name === "remarks") {
+                        return renderFieldCard("advisory-remarks", "Remarks", ["remarks"]);
+                      }
+                      if (field.name === "attachment") {
+                        return renderFieldCard("advisory-support-docs", "Support Docs", ["attachment"]);
+                      }
+                      return null;
                     }
-                    if (table === "advisory_services" && field.name.startsWith("advisory_rating_")) return null;
-                    if (table === "advisory_services" && field.name === "timeliness_rating_1") {
-                      return renderAdvisoryRatingGroup("timeliness_rating", "Timeliness rating — number of clients by rating");
-                    }
-                    if (table === "advisory_services" && field.name.startsWith("timeliness_rating_")) return null;
                     if (table !== "adopters_engaged" || field.name !== "training_name") {
                       return field.name === "training_date" && table === "adopters_engaged" ? null : renderField(field);
                     }
@@ -887,22 +905,8 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                   });
                 })()}
               </div>
-              {showMissingFields && (
-                <div id={`${submitMessageId}-required`} role={showRequired ? "alert" : "status"}
-                  className={showRequired ? "workspace-error" : "rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700"}>
-                  <p className="font-semibold">Complete the required fields before saving.</p>
-                  <ul className="mt-1 list-disc pl-5">
-                    {missingFields.map(({ name }) => <li key={name}>{submissionFieldLabel(table, name)}</li>)}
-                  </ul>
-                </div>
-              )}
-              {(submitBlocked || saveError) && (
-                <p id={submitMessageId} role={saveError ? "alert" : "status"} className="workspace-error text-sm">
-                  {submitBlocked || saveError}
-                </p>
-              )}
               <div className="flex flex-wrap gap-3">
-                <button type="submit" className="btn btn-primary" disabled={saving || Boolean(submitBlocked) || incompleteNewSubmission}
+                <button type="submit" className="btn btn-primary" disabled={saving}
                   aria-describedby={submitDescription}>
                   {saving ? "Saving…" : editingId === null ? "Create submission" : "Save changes"}
                 </button>
@@ -988,6 +992,7 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                     {visibleRows.map((row) => {
                       const submissionId = Number(row.submission_id);
                       const pending = row.decision_status === "Pending";
+                      const editable = pending || row.decision_status === "Hold" || row.decision_status === "Rejected";
                       return (
                         <tr key={submissionId} className="border-t border-slate-200 hover:bg-blue-50/40 focus-within:bg-blue-50/40">
                           {columns.map((column) => (
@@ -1006,32 +1011,11 @@ export default function SubmissionTableWorkspace({ table, reportingPeriod }: {
                           ) : null}
                           {user?.role === "Staff" ? (
                             <td>
-                              {pending ? (
+                              {editable ? (
                                 <div className="flex gap-2">
                                   <button type="button" className="btn btn-xs btn-outline" onClick={() => beginEdit(row)}>Edit</button>
-                                  <button type="button" className="btn btn-xs btn-error btn-outline" onClick={() => remove(submissionId)}>Delete</button>
+                                  {pending && <button type="button" className="btn btn-xs btn-error btn-outline" onClick={() => remove(submissionId)}>Delete</button>}
                                 </div>
-                              ) : table === "extension_programs" ? (
-                                endDateEdit?.id === submissionId ? (
-                                  <form onSubmit={updateEndDate} className="grid min-w-44 gap-2">
-                                    <label className="grid gap-1 text-xs font-medium">
-                                      Date ended (optional)
-                                      <input type="date" value={endDateEdit.value} disabled={saving}
-                                        onChange={(event) => setEndDateEdit({ id: submissionId, value: event.target.value })}
-                                        className="input input-bordered w-full" />
-                                    </label>
-                                    {endDateError && <p role="alert" className="text-xs text-red-700">{endDateError}</p>}
-                                    <div className="flex gap-2">
-                                      <button type="submit" className="btn btn-xs btn-primary" disabled={saving}>{saving ? "Saving…" : "Save date"}</button>
-                                      <button type="button" className="btn btn-xs btn-ghost" disabled={saving} onClick={() => setEndDateEdit(null)}>Cancel</button>
-                                    </div>
-                                  </form>
-                                ) : (
-                                  <button type="button" className="btn btn-xs btn-outline whitespace-nowrap" disabled={saving} onClick={() => {
-                                    setEndDateError("");
-                                    setEndDateEdit({ id: submissionId, value: String(row.date_ended ?? "") });
-                                  }}>Update end date</button>
-                                )
                               ) : <span className="whitespace-nowrap text-xs text-slate-500">Locked after review</span>}
                             </td>
                           ) : null}

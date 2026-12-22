@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
       { source: "/api/backend/campuses", destination: `${backendUrl}/campuses` },
       { source: "/api/backend/forms/:path*", destination: `${backendUrl}/forms/:path*` },
       { source: "/api/backend/reports", destination: `${backendUrl}/reports` },
+      { source: "/api/backend/reports/:path*", destination: `${backendUrl}/reports/:path*` },
       { source: "/api/backend/records", destination: `${backendUrl}/records` },
       { source: "/api/backend/attachments/:path*", destination: `${backendUrl}/attachments/:path*` },
       { source: "/api/backend/submission-attachments/:path*", destination: `${backendUrl}/submission-attachments/:path*` },

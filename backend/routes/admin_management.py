@@ -1,6 +1,6 @@
 from flask import Blueprint, abort, g, jsonify, request
 
-from backend.auth import authenticated
+from backend.auth import account_display_name, authenticated
 from backend.db import db
 from backend.routes.submissions import submission_status_counts
 
@@ -65,13 +65,13 @@ def submission_status():
     return jsonify(quarters=quarters, forms=forms)
 
 
-@blueprint.get("/staff-notifications")
-def staff_notifications():
+@blueprint.get("/notifications")
+def user_notifications():
     before = request.args.get("before", type=int)
     read = request.args.get("read", "")
     if read not in ("", "read", "unread"):
         abort(400, "Choose a valid read status.")
-    filters, parameters = ["u.role = 'Staff'"], []
+    filters, parameters = ["u.role <> 'Admin'"], []
     if before is not None:
         filters.append("n.id < %s")
         parameters.append(before)
@@ -81,10 +81,15 @@ def staff_notifications():
     with db().cursor() as cursor:
         cursor.execute(
             f"""SELECT n.id, n.submission_type, n.submission_id, n.status, n.reason,
-                       n.read_by_user, n.created_at, u.email AS recipient_email
+                       n.read_by_user, n.created_at, u.email AS recipient_email, u.role AS recipient_role,
+                       u.first_name, u.last_name
                 FROM submission_notifications n JOIN tbl_users u ON u.id = n.notified_to
                 WHERE {' AND '.join(filters)} ORDER BY n.id DESC LIMIT 51""",
             parameters,
         )
         rows = cursor.fetchall()
-    return jsonify(items=rows[:50], next_before=rows[49]["id"] if len(rows) > 50 else None)
+    items = rows[:50]
+    for item in items:
+        item["recipient_name"] = account_display_name(item)
+        del item["first_name"], item["last_name"]
+    return jsonify(items=items, next_before=items[-1]["id"] if len(rows) > 50 else None)

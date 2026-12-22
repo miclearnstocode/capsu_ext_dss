@@ -111,6 +111,7 @@ FORM_FIELDS = {
         text("mandated_priority_program", 255),
         text("project_name", 255, required=True),
         textarea("partner_agencies"),
+        count("num_partner_agencies"),
         enum_field("scope", ["International", "National", "Regional", "Local"]),
         date_field("start_date"),
         enum_field("status", ["New", "Ongoing", "Completed"]),
@@ -150,6 +151,7 @@ FORM_FIELDS = {
         date_field("date_to"),
         decimal_field("duration", 3, 2),
         count("persons_trained"),
+        decimal_field("persons_trained_weighted", 10, 2),
         count("trainees_surveyed"),
         *(count(f"course_rating_{rating}") for rating in range(1, 6)),
         *(count(f"timeliness_rating_{rating}") for rating in range(1, 6)),
@@ -177,6 +179,7 @@ EDITABLE_FIELDS = {
 }
 REVIEW_DECISIONS = ("Hold", "Accepted", "Rejected")
 DECISIONS = ("Pending", *REVIEW_DECISIONS)
+EDITABLE_DECISIONS = ("Pending", "Hold", "Rejected")
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 ADVISORY_SUPPORT_TYPES = (
     "TNA/Request",
@@ -325,6 +328,8 @@ def clean_payload(data, table_name, *, require_fields):
                     abort(400, f"Enter a valid whole number for {name}.")
                 value = int(number)
             else:
+                if number < 0:
+                    abort(400, f"Enter a non-negative number for {name}.")
                 scale = item["scale"]
                 precision = item["precision"]
                 parts = number.as_tuple()
@@ -645,12 +650,7 @@ def create_submission(table_name):
                         f"UPDATE `{table_name}` SET drive_id = %s, drive_view_url = %s WHERE submission_id = %s",
                         (primary["drive_id"], primary["drive_view_url"], submission_id),
                     )
-            cursor.execute(
-                """INSERT INTO submission_notifications
-                       (submission_type, submission_id, status, notified_to)
-                   SELECT %s, %s, 'Pending', id FROM tbl_users WHERE role = 'Evaluator' AND is_enabled = 1""",
-                (table_name, submission_id),
-            )
+            notify_evaluators(cursor, table_name, submission_id)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -658,6 +658,15 @@ def create_submission(table_name):
             trash_attachment(reference)
         raise
     return jsonify(submission_id=submission_id), 201
+
+
+def notify_evaluators(cursor, table_name, submission_id):
+    cursor.execute(
+        """INSERT INTO submission_notifications
+               (submission_type, submission_id, status, notified_to)
+           SELECT %s, %s, 'Pending', id FROM tbl_users WHERE role = 'Evaluator' AND is_enabled = 1""",
+        (table_name, submission_id),
+    )
 
 
 @blueprint.patch("/submissions/<table_name>/<int:submission_id>")
@@ -688,8 +697,11 @@ def update_submission(table_name, submission_id):
                 abort(404)
             if row["user_id"] != g.user["id"]:
                 abort(403)
-            if row["decision_status"] != "Pending" and not end_date_only:
-                abort(409, "Only Pending submissions can be edited.")
+            if row["decision_status"] not in EDITABLE_DECISIONS:
+                abort(409, "Only Pending, On hold, or Rejected submissions can be edited.")
+            resubmitting = row["decision_status"] != "Pending"
+            if resubmitting:
+                payload["decision_status"] = "Pending"
             quarter_id = payload.get("quarter_id", row["quarter_id"])
             if quarter_id != row["quarter_id"]:
                 cursor.execute(
@@ -726,11 +738,13 @@ def update_submission(table_name, submission_id):
                     f"UPDATE `{table_name}` SET {assignments} WHERE submission_id = %s",
                     (*payload.values(), submission_id),
                 )
-            if not end_date_only:
+            if resubmitting or not end_date_only:
                 cursor.execute(
                     "DELETE FROM submission_reviews WHERE submission_type = %s AND submission_id = %s",
                     (table_name, submission_id),
                 )
+            if resubmitting:
+                notify_evaluators(cursor, table_name, submission_id)
         connection.commit()
     except Exception:
         connection.rollback()

@@ -1,4 +1,6 @@
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+import re
 from flask import Blueprint, abort, g, jsonify, request
 
 from backend.auth import authenticated, campus_scope
@@ -236,6 +238,145 @@ def reports():
             if row["duration_weight"] is not None and row["num_persons_trained"] is not None else None
         )
     return report_response(quarter, effective_campus, campuses, rows, monitoring, university_monitoring, history)
+
+
+def parse_quarter_year_and_num(option):
+    if "year" in option and "quarter" in option:
+        return int(option["year"]), int(option["quarter"])
+    label = option.get("label", "")
+    year_match = re.search(r"\b(20\d{2})\b", label)
+    quarter_match = re.search(
+        r"(?:Q([1-4])|([1-4])Q|Quarter\s*([1-4])|([1-4])(?:st|nd|rd|th)?\s*Quarter)",
+        label,
+        re.IGNORECASE,
+    )
+    year = int(year_match.group(1)) if year_match else None
+    quarter = int(next(group for group in quarter_match.groups() if group is not None)) if quarter_match else None
+    return year, quarter
+
+
+@blueprint.get("/reports/ceso-bar")
+@authenticated
+def ceso_bar_report():
+    quarter_id = selected_id("quarter")
+    campus_id = selected_id("campus")
+    if campus_id is not None and g.user["role"] != "Admin" and campus_id != g.user["campus_id"]:
+        abort(403)
+
+    with db().cursor() as cursor:
+        options = quarter_options(cursor)
+        selected_quarter = next((item for item in options if item["id"] == quarter_id), None) if quarter_id else (options[0] if options else None)
+        if quarter_id and not selected_quarter:
+            abort(404, "That reporting quarter does not exist.")
+
+        selected_year = None
+        if selected_quarter:
+            selected_year, _ = parse_quarter_year_and_num(selected_quarter)
+        target_year = selected_year if selected_year is not None else date.today().year
+
+        quarter_map = {}
+        for item in options:
+            item_year, item_quarter = parse_quarter_year_and_num(item)
+            if item_quarter in (1, 2, 3, 4) and (
+                item_year == target_year or (selected_year is None and item_year is None)
+            ):
+                quarter_map.setdefault(item_quarter, []).append(item["id"])
+
+        campus = campus_column(cursor)
+        scope, parameters = campus_scope("c.id")
+        if campus_id is not None:
+            scope += " AND c.id = %s"
+            parameters = (*parameters, campus_id)
+
+        cursor.execute(f"SELECT c.id, c.{campus} AS campus FROM campus c WHERE {scope} ORDER BY campus", parameters)
+        campuses = cursor.fetchall()
+        if campus_id and not campuses:
+            abort(404, "That campus does not exist.")
+
+        year_quarter_ids = [qid for qids in quarter_map.values() for qid in qids]
+        partnerships_by_quarter = {}
+        trainees_by_quarter = {}
+        programs = []
+
+        if year_quarter_ids:
+            placeholders = ", ".join(["%s"] * len(year_quarter_ids))
+            cursor.execute(
+                f"""SELECT p.quarter_id,
+                           COUNT(*) AS record_count,
+                           COALESCE(SUM(COALESCE(p.num_partner_agencies, 0)), 0) AS active_partnerships
+                    FROM extension_projects p
+                    JOIN tbl_users u ON u.id = p.user_id
+                    JOIN campus c ON c.id = u.campus_id
+                    WHERE {scope} AND p.decision_status = 'Accepted' AND p.quarter_id IN ({placeholders})
+                    GROUP BY p.quarter_id""",
+                (*parameters, *year_quarter_ids),
+            )
+            for row in cursor.fetchall():
+                partnerships_by_quarter[row["quarter_id"]] = row
+
+            cursor.execute(
+                f"""SELECT t.quarter_id,
+                           COUNT(*) AS record_count,
+                           COALESCE(SUM(COALESCE(t.persons_trained_weighted, 0)), 0) AS weighted_trainees
+                    FROM trainings t
+                    JOIN tbl_users u ON u.id = t.user_id
+                    JOIN campus c ON c.id = u.campus_id
+                    WHERE {scope} AND t.decision_status = 'Accepted' AND t.quarter_id IN ({placeholders})
+                    GROUP BY t.quarter_id""",
+                (*parameters, *year_quarter_ids),
+            )
+            for row in cursor.fetchall():
+                trainees_by_quarter[row["quarter_id"]] = row
+
+            cursor.execute(
+                f"""SELECT ep.submission_id, ep.program_name, ep.quarter_id, ep.status,
+                           c.id AS campus_id, c.{campus} AS campus
+                    FROM extension_programs ep
+                    JOIN tbl_users u ON u.id = ep.user_id
+                    JOIN campus c ON c.id = u.campus_id
+                    WHERE {scope} AND ep.decision_status = 'Accepted' AND ep.quarter_id IN ({placeholders})
+                    ORDER BY ep.quarter_id, ep.program_name, ep.submission_id""",
+                (*parameters, *year_quarter_ids),
+            )
+            qid_to_num = {qid: qnum for qnum, qids in quarter_map.items() for qid in qids}
+            for row in cursor.fetchall():
+                programs.append({
+                    **row,
+                    "quarter_number": qid_to_num.get(row["quarter_id"]),
+                })
+
+    quarter_labels = {
+        1: "1Q Jan 1 - Mar 31",
+        2: "2Q Apr 1 - Jun 30",
+        3: "3Q Jul 1 - Sep 30",
+        4: "4Q Oct 1 - Dec 31",
+    }
+    quarters_summary = []
+    for qnum in (1, 2, 3, 4):
+        qids = quarter_map.get(qnum, [])
+        p_records = sum((partnerships_by_quarter[qid]["record_count"] for qid in qids if qid in partnerships_by_quarter), 0)
+        t_records = sum((trainees_by_quarter[qid]["record_count"] for qid in qids if qid in trainees_by_quarter), 0)
+        active_partnerships = sum((int(partnerships_by_quarter[qid]["active_partnerships"]) for qid in qids if qid in partnerships_by_quarter), 0)
+        weighted_trainees = sum((Decimal(trainees_by_quarter[qid]["weighted_trainees"]) for qid in qids if qid in trainees_by_quarter), Decimal(0))
+        quarters_summary.append({
+            "quarter_number": qnum,
+            "label": quarter_labels[qnum],
+            "has_partnerships": p_records > 0,
+            "has_trainees": t_records > 0,
+            "active_partnerships": active_partnerships if p_records > 0 else None,
+            "weighted_trainees": float(weighted_trainees) if t_records > 0 else None,
+        })
+
+    effective_campus = campus_id if g.user["role"] == "Admin" else g.user["campus_id"]
+    scope_label = campuses[0]["campus"] if effective_campus and campuses else (
+        "University-wide" if g.user["role"] == "Admin" else "Campus unassigned"
+    )
+    return jsonify(
+        year=target_year,
+        scope=scope_label,
+        quarters=quarters_summary,
+        extension_programs=programs,
+    )
 
 
 def report_response(quarter, effective_campus, campuses, rows, monitoring, university_monitoring, history):
