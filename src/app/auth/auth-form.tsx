@@ -1,14 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, CircleAlert, Mail } from "lucide-react";
+import { ArrowRight, CircleAlert, FileText, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { login } from "./actions";
 import { startGoogle } from "./google/actions";
 import PasswordInput from "./password-input";
 import RegistrationDetails, { type RegistrationCampus } from "./registration-details";
 import { SYSTEM_NAME, SYSTEM_SUBTITLE } from "../system-title";
+import styles from "./auth-form.module.css";
 
 const inputClassName =
-  "h-12 w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 text-base text-slate-950 outline-none placeholder:text-slate-500 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20";
+  "h-[3.25rem] w-full rounded-[1.25rem] border border-[#c7d6eb] bg-white pl-12 pr-4 text-base text-slate-950 shadow-sm outline-none placeholder:text-[#465a7a] focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20";
 
 export default function AuthForm({
   mode,
@@ -26,50 +27,50 @@ export default function AuthForm({
     : "Access your account.";
 
   return (
-    <main className="min-h-dvh bg-[#f5fbfe] px-4 py-5 font-sans sm:px-8 sm:py-10 lg:grid lg:place-items-center">
-      <div className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-[1.75rem] border border-[#c8e4f0] bg-white shadow-[0_24px_75px_-40px_#28469c] lg:min-h-[620px] lg:grid-cols-[1fr_1.06fr]">
-        <header className="relative isolate flex flex-col justify-between gap-10 overflow-hidden bg-[#0c356a] px-6 py-7 text-white sm:px-10 sm:py-10 lg:px-12 lg:py-12">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_bottom_right,#0047ab,transparent_70%)]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-48 -right-40 -z-10 hidden size-[450px] rounded-full border border-white/14 shadow-[0_0_0_42px_#ffffff0c,0_0_0_85px_#ffffff09,0_0_0_130px_#ffffff07] lg:block"
-          />
+    <main className={`${styles.page} grid min-h-dvh place-items-center px-4 py-6 font-sans sm:px-8 sm:py-12`}>
+      <div aria-hidden="true" className={`${styles.dots} left-5 top-8`} />
+      <div aria-hidden="true" className={`${styles.dots} right-5 bottom-[13%]`} />
+      <div className="grid w-full max-w-[83rem] overflow-hidden rounded-[2rem] border border-white/80 bg-white shadow-[0_24px_64px_-18px_#29588966] lg:min-h-[42.5rem] lg:grid-cols-[55fr_45fr] lg:rounded-[2.5rem]">
+        <header className={`${styles.hero} relative flex flex-col gap-7 overflow-hidden px-6 py-7 text-white sm:px-10 sm:py-10 lg:gap-[clamp(3rem,5vw,5rem)] lg:px-[clamp(2.75rem,3.6vw,4rem)] lg:py-[3.25rem]`}>
+          <div aria-hidden="true" className={styles.photo}>
+            <Image src="/auth-capsu-building.png" alt="" fill priority sizes="(min-width: 1024px) 730px, 100vw" />
+          </div>
+          <div aria-hidden="true" className={styles.heroShade} />
+          <div aria-hidden="true" className={styles.heroWave} />
 
-          <div className="flex items-center gap-3.5">
-            <div className="grid size-12 shrink-0 place-items-center rounded-full bg-white sm:size-14">
-              <Image src="/capsulogo.png" alt="" width={44} height={44} className="size-9 object-contain sm:size-11" />
+          <div className="flex items-center gap-4 sm:gap-6">
+            <div className="grid size-14 shrink-0 place-items-center rounded-full bg-white lg:size-[5.5rem]">
+              <Image src="/capsulogo.png" alt="" width={68} height={68} className="size-11 object-contain lg:size-[4.25rem]" />
             </div>
-            <div className="text-sm font-semibold leading-snug sm:text-base">
+            <div className="border-l border-white/65 py-1 pl-4 text-sm font-semibold leading-snug sm:pl-6 sm:text-lg lg:text-[1.55rem]">
               Capiz State University
-              <span className="block text-xs font-medium text-[#def4fd] sm:text-sm">RDE – CESO</span>
+              <span className="block text-xs font-normal text-[#d5e4fb] sm:text-base lg:text-xl">RDE – CESO</span>
             </div>
           </div>
 
-          <div className="max-w-sm">
-            <div aria-hidden="true" className="mb-4 h-1 w-8 rounded-full bg-[#ffd700] lg:mb-6" />
-            <p className="text-balance text-[clamp(1.85rem,4.7vw,3.6rem)] font-semibold leading-[1.03] tracking-[-0.055em]">
-              {SYSTEM_NAME}
+          <div className="max-w-[30rem] pb-3 lg:pb-16">
+            <div aria-hidden="true" className="mb-4 h-1.5 w-11 rounded-full bg-[#ffd14a] lg:w-16" />
+            <p className="text-[clamp(2.35rem,4.75vw,5.25rem)] font-extrabold leading-[0.91] tracking-[-0.045em]" aria-label={SYSTEM_NAME}>
+              <span aria-hidden="true" className="block">CAPSU</span>
+              <span aria-hidden="true" className="block">ExTract<span className="text-[#ffd14a]">+</span></span>
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-[#def4fd] sm:text-base lg:mt-4">
+            <p className="mt-5 text-sm leading-relaxed text-[#f0f6ff] sm:text-base lg:text-xl">
               {SYSTEM_SUBTITLE}
             </p>
           </div>
-          <div aria-hidden="true" className="hidden lg:block" />
         </header>
 
-        <section aria-labelledby="auth-heading" className="grid items-center px-6 py-9 sm:px-12 sm:py-12 lg:px-16">
-          <div className="mx-auto w-full max-w-sm">
-            <h1 id="auth-heading" className="text-3xl font-semibold tracking-[-0.045em] text-slate-950 sm:text-[2.75rem] sm:leading-[1.1]">
+        <section aria-labelledby="auth-heading" className="grid items-center px-6 py-8 sm:px-12 sm:py-10 lg:px-[clamp(2rem,3.6vw,4rem)] lg:pt-11 lg:pb-5">
+          <div className="mx-auto w-full max-w-[28.5rem] xl:translate-x-2">
+            <h1 id="auth-heading" className="text-4xl font-bold leading-[1.05] tracking-[-0.045em] text-[#08264b] sm:text-[3.5rem]">
               {title}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 sm:text-base">
+            <p className="mt-3 text-base leading-relaxed text-[#465a7a] sm:text-xl">
               {description}
             </p>
+            <div aria-hidden="true" className={`${styles.accent} mt-2.5 h-1.5 w-[8.4rem] rounded-full`} />
 
-            <form action={register ? startGoogle.bind(null, "register") : login} className="mt-8 space-y-5">
+            <form action={register ? startGoogle.bind(null, "register") : login} className="mt-6 space-y-5">
               {error && (
                 <p role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                   <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -79,9 +80,9 @@ export default function AuthForm({
 
               {register ? <RegistrationDetails campuses={campuses ?? null} /> : (
                 <>
-
                   <div>
-                    <label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-800">
+                    <label htmlFor="email" className="mb-1.5 flex items-center gap-2.5 text-base font-semibold text-slate-950">
+                      <Mail aria-hidden="true" className="size-4" />
                       Email address
                     </label>
                     <div className="relative">
@@ -101,7 +102,8 @@ export default function AuthForm({
                   </div>
 
                   <div>
-                    <label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-800">
+                    <label htmlFor="password" className="mb-1.5 flex items-center gap-2.5 text-base font-semibold text-slate-950">
+                      <LockKeyhole aria-hidden="true" className="size-4" />
                       Password
                     </label>
                     <PasswordInput className={inputClassName} autoComplete="current-password" />
@@ -112,24 +114,28 @@ export default function AuthForm({
               <button
                 type="submit"
                 disabled={register && !campuses?.length}
-                className="group flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#0047ab] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0c356a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className={`${styles.accent} group relative flex min-h-14 w-full cursor-pointer items-center justify-center rounded-full px-12 text-lg font-bold text-white shadow-sm transition-[filter] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 {register ? "Register with Google" : title}
-                <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
+                <ArrowRight aria-hidden="true" className="absolute right-5 size-5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
               </button>
 
-              {!register && (
+              {!register && <div>
+                <p className="mb-3 flex items-center gap-3 text-sm font-medium text-[#34496a] before:h-px before:flex-1 before:bg-[#c7d6eb] after:h-px after:flex-1 after:bg-[#c7d6eb]">
+                  Sign in with Google
+                </p>
                 <button
                   type="submit"
                   formAction={startGoogle.bind(null, "login")}
                   formNoValidate
-                  className="flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
+                  className="flex min-h-[3.25rem] w-full cursor-pointer items-center justify-center gap-3 rounded-full border border-[#a8b7cc] bg-white px-4 text-base font-semibold text-slate-950 shadow-sm transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700"
                 >
+                  <Image src="/auth-google-mark.png" alt="" width={38} height={38} unoptimized />
                   Sign in with Google
                 </button>
-              )}
+              </div>}
 
-              <div className="flex flex-wrap items-center justify-center gap-x-2 border-t border-slate-200 pt-4 text-sm">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm sm:text-base">
                 <span className="text-slate-600">
                   {register ? "Already have an account?" : "New to the system?"}
                 </span>
@@ -141,12 +147,11 @@ export default function AuthForm({
                 </Link>
               </div>
             </form>
-            {!register && (
-              <nav aria-label="Legal" className="mt-4 flex flex-wrap justify-center gap-x-4 text-sm">
-                <Link href="/privacy-policy" className="inline-flex min-h-10 items-center rounded px-1 text-slate-700 underline underline-offset-4 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Privacy Policy</Link>
-                <Link href="/terms-of-use" className="inline-flex min-h-10 items-center rounded px-1 text-slate-700 underline underline-offset-4 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Terms of Use</Link>
-              </nav>
-            )}
+            <nav aria-label="Legal" className="mt-2 flex flex-wrap items-center justify-center gap-x-4 text-sm text-[#435979]">
+              <Link href="/privacy-policy" className="inline-flex min-h-10 items-center gap-2 rounded hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"><ShieldCheck aria-hidden="true" className="size-4" />Privacy Policy</Link>
+              <span aria-hidden="true" className="h-4 w-px bg-slate-300" />
+              <Link href="/terms-of-use" className="inline-flex min-h-10 items-center gap-2 rounded hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"><FileText aria-hidden="true" className="size-4" />Terms of Use</Link>
+            </nav>
           </div>
         </section>
       </div>

@@ -1,0 +1,124 @@
+.page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 15% 0%, #eef4ff, transparent 55%),
+    #f7faff;
+}
+
+.page::before,
+.page::after {
+  position: absolute;
+  z-index: -1;
+  width: min(62vw, 660px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  content: "";
+}
+
+.page::before {
+  top: -10rem;
+  right: min(-17rem, -12vw);
+  border: clamp(2rem, 5vw, 5rem) solid #a6ddd785;
+  box-shadow: 0 0 0 5rem #64b5e555, 0 0 0 10rem #bbdefa55;
+}
+
+.page::after {
+  bottom: min(-32rem, -25vw);
+  left: min(-17rem, -12vw);
+  border: clamp(2rem, 6vw, 7rem) solid #80c6e770;
+  box-shadow: 0 0 0 7rem #a7dec54d;
+}
+
+.dots {
+  position: absolute;
+  z-index: -1;
+  width: 8rem;
+  height: 4.5rem;
+  background: radial-gradient(circle, #a9c8ee 0 4px, transparent 4.5px) 0 0 / 1.6rem 1.6rem;
+  opacity: .65;
+}
+
+.hero {
+  isolation: isolate;
+  background: radial-gradient(ellipse at 105% 55%, #07638e, #032346 72%);
+}
+
+.photo {
+  position: absolute;
+  z-index: -1;
+  inset: 13% 0 0;
+  overflow: hidden;
+  opacity: .78;
+  mix-blend-mode: luminosity;
+  mask-image:
+    linear-gradient(114deg, transparent 14%, #000 75%),
+    linear-gradient(transparent, #000 20% 75%, transparent);
+  mask-composite: intersect;
+}
+
+.photo img {
+  object-fit: cover;
+  object-position: 58% 24%;
+}
+
+.heroShade {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(130deg, transparent 56%, #36b5d01a 56% 70%, transparent 70%),
+    linear-gradient(105deg, #031c38 5%, #032346b0 44%, #063a6730 100%);
+}
+
+.heroWave {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 35%;
+  overflow: hidden;
+  background: linear-gradient(100deg, #006a44, #39a534);
+  clip-path: polygon(0 5%, 4% 27%, 10% 44%, 18% 57%, 29% 66%, 42% 74%, 56% 83%, 72% 93%, 83% 100%, 0 100%);
+}
+
+.heroWave::before,
+.heroWave::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.heroWave::before {
+  background: linear-gradient(100deg, #ffe485, #ffca39);
+  clip-path: polygon(0 29%, 11% 44%, 22% 58%, 33% 75%, 44% 90%, 55% 100%, 49% 100%, 39% 93%, 27% 79%, 14% 62%, 0 47%);
+}
+
+.heroWave::after {
+  background: linear-gradient(100deg, #21903f, #73bd4c);
+  clip-path: polygon(0 47%, 14% 62%, 27% 79%, 39% 93%, 49% 100%, 33% 100%, 23% 86%, 13% 75%, 0 64%);
+}
+
+.accent {
+  background: linear-gradient(90deg, #064481, #08766a 55%, #4aaf40);
+}
+
+@media (min-width: 1024px) {
+  .hero {
+    clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%);
+  }
+}
+
+@media (max-width: 639px) {
+  .dots {
+    display: none;
+  }
+
+  .photo {
+    inset: 0 0 0 27%;
+  }
+
+  .heroWave {
+    height: 18%;
+  }
+}

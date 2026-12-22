@@ -3,8 +3,8 @@ import type { User } from "@/lib/flask-api/client";
 export type RegistrationCampus = { id: string; campus: string };
 
 const registrationRoles = ["Staff", "Extension Chair", "Implementer"] satisfies User["role"][];
-const fieldClassName = "mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-normal text-slate-950 outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20";
-const labelClassName = "block text-sm font-semibold text-slate-800";
+const fieldClassName = "mt-1.5 h-[3.25rem] w-full rounded-[1.25rem] border border-[#c7d6eb] bg-white px-4 text-base font-normal text-slate-950 shadow-sm outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20";
+const labelClassName = "block text-base font-semibold text-slate-950";
 
 export default function RegistrationDetails({ campuses }: { campuses: RegistrationCampus[] | null }) {
   return (
