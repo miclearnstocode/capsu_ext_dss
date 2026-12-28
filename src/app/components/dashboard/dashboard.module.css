@@ -172,6 +172,16 @@
   .chartCard { border-radius: 16px; }
 }
 
+@media (max-width: 380px) {
+  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .metric { min-height: 82px; padding: 10px 12px; }
+  .metricIcon { width: 42px; height: 42px; }
+  .metricText h2 { font-size: 12px; }
+  .metricStat strong { font-size: 25px; }
+  .distribution { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .donut { width: min(58vw, 174px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .periods button,
   .lineChart,

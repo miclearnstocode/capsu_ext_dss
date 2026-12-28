@@ -93,7 +93,7 @@
   .navLabel { font-size: 10px; }
   .brandTitle { max-width: 100px; font-size: 11px; }
 }
-@media (max-width: 560px) {
+@media (max-width: 700px) {
   .shell { display: block; }
   .sidebar {
     height: auto;
@@ -111,9 +111,18 @@
   .logo, .avatar { width: 34px; height: 34px; margin: 0; flex: none; }
   .logo img { width: 32px; height: 32px; }
   .navigation { order: 3; display: flex; gap: 4px; margin: 0; overflow-x: auto; }
+  .navigation { scrollbar-width: thin; overscroll-behavior-inline: contain; }
   .navigation a { display: flex; flex: none; width: auto; min-height: 37px; gap: 5px; padding: 6px 8px; border-radius: 9px; }
   .navigation a svg { width: 16px; height: 16px; flex: none; }
   .navLabel { font-size: 10px; white-space: nowrap; }
   .unread { top: 1px; right: 1px; }
   .workspace { padding: 18px 13px 26px; }
+}
+
+@media (max-width: 380px) {
+  .sidebar { padding-inline: 8px; }
+  .brandTitle { max-width: 86px; }
+  .navigation a { padding-inline: 7px; }
+  .navLabel { font-size: 9px; }
+  .workspace { padding-inline: 10px; }
 }

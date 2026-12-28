@@ -59,6 +59,13 @@
   .workspace-panel { border-radius: 16px; }
 }
 
+@media (max-width: 380px) {
+  .workspace-heading h1, .workspace-form h1 { font-size: 28px; }
+  .workspace-form { gap: 16px; }
+  .workspace-form-fields { gap: 12px; padding: 14px; }
+  .workspace-status { padding: 14px; }
+}
+
 @media print {
   body:has(.report-page) .workspace-sidebar { display: none; }
   body:has(.report-page) .workspace-shell { display: block; }
